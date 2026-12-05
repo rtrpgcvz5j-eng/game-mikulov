@@ -4,26 +4,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>HREJ MIKULOV 3D · 1.1.1</title>
+<title>HREJ MIKULOV 3D · 1.2</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:Arial,sans-serif;touch-action:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#18232b;font-family:Arial,sans-serif;touch-action:none}
 canvas{display:block;width:100%;height:100%}
-#loading{position:fixed;inset:0;background:#101820;color:white;display:flex;align-items:center;justify-content:center;z-index:20;text-align:center;padding:25px}
-#loading h1{font-size:27px;letter-spacing:2px}
-#loading p{color:#b9c8d2;font-size:14px}
+#loading{position:fixed;inset:0;background:#18232b;color:white;display:flex;align-items:center;justify-content:center;z-index:20;text-align:center;padding:25px}
+#loading h1{font-size:26px;letter-spacing:2px}
+#loading p{color:#c3d0d7;font-size:13px}
 #progress{width:230px;height:5px;background:#34434d;border-radius:8px;margin:20px auto;overflow:hidden}
-#bar{height:100%;width:5%;background:#75c5a1;transition:width .3s}
+#bar{height:100%;width:3%;background:#75c5a1;transition:width .3s}
 #hud{position:fixed;top:env(safe-area-inset-top,12px);left:0;right:0;padding:14px;display:none;pointer-events:none;color:white;z-index:5}
 #brand{font-size:14px;font-weight:bold;letter-spacing:2px;text-shadow:0 2px 5px #000}
-#info{margin-top:7px;font-size:11px;color:#dce7e9;text-shadow:0 2px 4px #000}
+#info{margin-top:7px;font-size:11px;color:#e4ecee;text-shadow:0 2px 4px #000}
 #mission{position:fixed;top:85px;left:50%;transform:translateX(-50%);background:#101820bb;color:white;padding:9px 14px;border:1px solid #ffffff44;border-radius:10px;font-size:12px;display:none;white-space:nowrap;z-index:5}
 #joystick{position:fixed;bottom:calc(30px + env(safe-area-inset-bottom));left:25px;width:125px;height:125px;border-radius:50%;background:#ffffff24;border:2px solid #ffffff55;display:none;z-index:10;touch-action:none}
 #stick{position:absolute;width:52px;height:52px;border-radius:50%;background:#ffffffbb;left:35px;top:35px;box-shadow:0 3px 12px #0007}
 #buttons{position:fixed;bottom:calc(40px + env(safe-area-inset-bottom));right:22px;display:none;gap:12px;z-index:10}
-.gamebutton{width:62px;height:62px;border-radius:50%;border:1px solid #ffffff77;background:#182b35bb;color:white;font-size:12px;font-weight:bold}
-#start{position:fixed;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;background:#10182099;color:white;text-align:center;padding:25px}
-#startbox{width:min(360px,100%);background:#14242ddd;border:1px solid #ffffff44;border-radius:20px;padding:27px 22px;backdrop-filter:blur(12px)}
+.gamebutton{width:62px;height:62px;border-radius:50%;border:1px solid #ffffff77;background:#182b35dd;color:white;font-size:12px;font-weight:bold}
+#start{position:fixed;inset:0;z-index:15;display:none;align-items:center;justify-content:center;background:#10182088;color:white;text-align:center;padding:25px}
+#startbox{width:min(360px,100%);background:#14242ddd;border:1px solid #ffffff44;border-radius:20px;padding:27px 22px}
 #start h2{font-size:25px;letter-spacing:2px;margin:0 0 8px}
 #start p{font-size:13px;color:#c7d4d9;line-height:1.6}
 #play{border:0;border-radius:12px;padding:15px 28px;background:#75c5a1;color:#10231b;font-size:16px;font-weight:bold;margin-top:12px}
@@ -37,22 +37,21 @@ canvas{display:block;width:100%;height:100%}
   <h1>HREJ MIKULOV 3D</h1>
   <p id="loadtext">Připravuji svět Mikulova…</p>
   <div id="progress"><div id="bar"></div></div>
-  <p>Načítání může chvíli trvat.</p>
+  <p id="loadhint">Načítání může chvíli trvat.</p>
  </div>
 </div>
 
 <div id="hud">
- <div id="brand">HREJ MIKULOV 3D · 1.1.1</div>
+ <div id="brand">HREJ MIKULOV 3D · 1.2</div>
  <div id="info">Mikulov · Připravuji svět</div>
 </div>
-
 <div id="mission">Prozkoumej Mikulov</div>
 
 <div id="start">
  <div id="startbox">
   <h2>MIKULOV</h2>
   <p>Vítej v otevřeném 3D světě Mikulova.<br>Prozkoumej město, ulice a okolní krajinu.</p>
-  <p>Ovládání: levý joystick · tažením prstu otáčíš kamerou</p>
+  <p>Levý joystick – pohyb<br>Tažením prstu po obrazovce – kamera</p>
   <button id="play">VSTOUPIT DO HRY</button>
  </div>
 </div>
@@ -60,7 +59,7 @@ canvas{display:block;width:100%;height:100%}
 <div id="joystick"><div id="stick"></div></div>
 <div id="buttons">
  <button class="gamebutton" id="jump">SKOK</button>
- <button class="gamebutton" id="home">STŘED</button>
+ <button class="gamebutton" id="home">KAMERA</button>
 </div>
 <div id="notice">HREJ MIKULOV 3D</div>
 
@@ -68,39 +67,36 @@ canvas{display:block;width:100%;height:100%}
 <script>
 'use strict';
 
-/* ZÁKLADNÍ NASTAVENÍ */
+/* =====================================
+   ZÁKLADNÍ NASTAVENÍ
+===================================== */
+
 const CENTER={lat:48.8055,lon:16.6376};
 const AREA=6500;
 const HALF=AREA/2;
 const METERS=111320;
 const TERRAIN_ZOOM=13;
-const TERRAIN_SEGMENTS=120;
+const TERRAIN_SEGMENTS=110;
 
 let scene,camera,renderer,world,clock;
-let player,playerBody;
-let terrainMesh;
+let player;
 let baseElevation=200;
 let running=false;
 let yaw=0;
-let pitch=0.22;
+let pitch=.22;
 let joyX=0,joyY=0;
-let cameraDragging=false;
-let lastPointerX=0,lastPointerY=0;
 let jumpVelocity=0;
 let playerGround=0;
-let dayTime=0.35;
-let cityLoaded=false;
+let dayTime=.35;
 
-const buildingPolys=[];
-const roadPolys=[];
-const treePositions=[];
 const tileData={};
-
+const buildingPolys=[];
 const $=id=>document.getElementById(id);
 
-function status(message,percent){
+function status(message,percent,hint){
  $('loadtext').textContent=message;
  $('bar').style.width=percent+'%';
+ if(hint)$('loadhint').textContent=hint;
 }
 
 function geoToWorld(lat,lon){
@@ -117,7 +113,40 @@ function worldToGeo(x,z){
  };
 }
 
-/* VÝŠKOVÁ DATA TERRARIUM */
+/* =====================================
+   BEZPEČNÉ NAČÍTÁNÍ DAT
+===================================== */
+
+function loadImageWithTimeout(url,timeout=9000){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  let finished=false;
+
+  const timer=setTimeout(()=>{
+   if(finished)return;
+   finished=true;
+   img.src='';
+   reject(new Error('Vypršel čas načítání obrázku'));
+  },timeout);
+
+  img.onload=()=>{
+   if(finished)return;
+   finished=true;
+   clearTimeout(timer);
+   resolve(img);
+  };
+
+  img.onerror=()=>{
+   if(finished)return;
+   finished=true;
+   clearTimeout(timer);
+   reject(new Error('Obrázek se nepodařilo načíst'));
+  };
+
+  img.crossOrigin='anonymous';
+  img.src=url;
+ });
+}
 
 function tileCoordinates(lat,lon){
  const n=Math.pow(2,TERRAIN_ZOOM);
@@ -132,20 +161,10 @@ function terrariumHeight(r,g,b){
  return r*256+g+b/256-32768;
 }
 
-function loadImage(url){
- return new Promise((resolve,reject)=>{
-  const img=new Image();
-  img.crossOrigin='anonymous';
-  img.onload=()=>resolve(img);
-  img.onerror=reject;
-  img.src=url;
- });
-}
-
 async function loadElevationTiles(){
- const centerTile=tileCoordinates(CENTER.lat,CENTER.lon);
- const cx=Math.floor(centerTile.x);
- const cy=Math.floor(centerTile.y);
+ const center=tileCoordinates(CENTER.lat,CENTER.lon);
+ const cx=Math.floor(center.x);
+ const cy=Math.floor(center.y);
  const jobs=[];
 
  for(let y=cy-2;y<=cy+2;y++){
@@ -153,8 +172,9 @@ async function loadElevationTiles(){
    jobs.push((async()=>{
     const key=x+'/'+y;
     const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+TERRAIN_ZOOM+'/'+x+'/'+y+'.png';
+
     try{
-     const img=await loadImage(url);
+     const img=await loadImageWithTimeout(url,9000);
      const canvas=document.createElement('canvas');
      canvas.width=256;
      canvas.height=256;
@@ -162,11 +182,12 @@ async function loadElevationTiles(){
      ctx.drawImage(img,0,0);
      tileData[key]=ctx.getImageData(0,0,256,256).data;
     }catch(e){
-     console.warn('Výšková dlaždice nedostupná:',key);
+     console.warn('Výšková dlaždice:',key,e.message);
     }
    })());
   }
  }
+
  await Promise.all(jobs);
 }
 
@@ -187,29 +208,31 @@ function getElevation(lat,lon){
 
 function heightAt(x,z){
  const p=worldToGeo(x,z);
- return getElevation(p.lat,p.lon)-baseElevation;
+ const h=getElevation(p.lat,p.lon)-baseElevation;
+ return Number.isFinite(h)?h:0;
 }
 
-/* TERÉN – VŠECHNY VRCHOLY MAJÍ PLATNOU VÝŠKU */
+/* =====================================
+   TERÉN
+===================================== */
 
 function createTerrain(){
- const centerValue=getElevation(CENTER.lat,CENTER.lon);
- if(Number.isFinite(centerValue))baseElevation=centerValue;
+ const centerHeight=getElevation(CENTER.lat,CENTER.lon);
+ if(Number.isFinite(centerHeight))baseElevation=centerHeight;
 
- const segments=TERRAIN_SEGMENTS;
- const size=AREA;
  const positions=[];
  const indices=[];
  const uvs=[];
+ const segments=TERRAIN_SEGMENTS;
 
  for(let iz=0;iz<=segments;iz++){
-  const z=-HALF+size*iz/segments;
+  const z=-HALF+AREA*iz/segments;
 
   for(let ix=0;ix<=segments;ix++){
-   const x=-HALF+size*ix/segments;
+   const x=-HALF+AREA*ix/segments;
    const h=heightAt(x,z);
 
-   positions.push(x,Number.isFinite(h)?h:0,z);
+   positions.push(x,h,z);
    uvs.push(ix/segments,iz/segments);
   }
  }
@@ -231,26 +254,39 @@ function createTerrain(){
  geometry.computeVertexNormals();
 
  const material=new THREE.MeshStandardMaterial({
-  color:0x777e61,
+  color:0x85866b,
   roughness:1,
   metalness:0,
   side:THREE.DoubleSide
  });
 
- terrainMesh=new THREE.Mesh(geometry,material);
- terrainMesh.receiveShadow=true;
- world.add(terrainMesh);
+ const mesh=new THREE.Mesh(geometry,material);
+ mesh.receiveShadow=true;
+ world.add(mesh);
+
+ /* Vnější okraj terénu – žádná otevřená díra */
+ const edgeGeo=new THREE.BoxGeometry(AREA,90,AREA);
+ const edgeMat=new THREE.MeshStandardMaterial({
+  color:0x65634f,
+  roughness:1
+ });
+ const edge=new THREE.Mesh(edgeGeo,edgeMat);
+ edge.position.set(0,-48,0);
+ world.add(edge);
 }
 
-/* POMOCNÉ FUNKCE */
+/* =====================================
+   KOLIZE
+===================================== */
 
 function pointInPolygon(point,polygon){
  let inside=false;
+
  for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
   const a=polygon[i],b=polygon[j];
-  const intersect=((a.z>point.z)!==(b.z>point.z))&&
+  const cross=((a.z>point.z)!==(b.z>point.z))&&
    (point.x<(b.x-a.x)*(point.z-a.z)/(b.z-a.z+0.000001)+a.x);
-  if(intersect)inside=!inside;
+  if(cross)inside=!inside;
  }
  return inside;
 }
@@ -262,22 +298,18 @@ function isBlocked(x,z){
  return false;
 }
 
-function polygonFromGeometry(geometry){
- return geometry.map(p=>geoToWorld(p.lat,p.lon));
-}
-
-function randomColor(){
- const colors=[0xc9b89a,0xd4c4a4,0xb7a58d,0xe0d4bd,0xaaa18e,0xc5bca9];
- return colors[Math.floor(Math.random()*colors.length)];
-}
-
-/* BUDOVY */
+/* =====================================
+   BUDOVY
+===================================== */
 
 function makeBuilding(element){
  if(!element.geometry||element.geometry.length<4)return;
 
- const poly=polygonFromGeometry(element.geometry);
- const center=poly.reduce((a,p)=>({x:a.x+p.x/poly.length,z:a.z+p.z/poly.length}),{x:0,z:0});
+ const poly=element.geometry.map(p=>geoToWorld(p.lat,p.lon));
+ const center=poly.reduce((a,p)=>({
+  x:a.x+p.x/poly.length,
+  z:a.z+p.z/poly.length
+ }),{x:0,z:0});
 
  const shape=new THREE.Shape();
  shape.moveTo(poly[0].x-center.x,-(poly[0].z-center.z));
@@ -288,29 +320,35 @@ function makeBuilding(element){
  shape.closePath();
 
  const tags=element.tags||{};
- let h=parseFloat(tags['height']);
+ let h=parseFloat(tags.height);
+
  if(!Number.isFinite(h)){
   const levels=parseFloat(tags['building:levels']);
-  h=Number.isFinite(levels)?levels*3.1:7+Math.random()*5;
+  h=Number.isFinite(levels)?levels*3.1:7;
  }
  h=Math.max(3,Math.min(h,65));
 
  const geometry=new THREE.ExtrudeGeometry(shape,{
   depth:h,
   bevelEnabled:false,
-  steps:1,
-  curveSegments:1
+  steps:1
  });
+
  geometry.rotateX(-Math.PI/2);
  geometry.computeVertexNormals();
 
- const material=new THREE.MeshStandardMaterial({
-  color:randomColor(),
-  roughness:0.92,
-  side:THREE.DoubleSide
- });
+ const colors=[0xc9b89a,0xd4c4a4,0xb7a58d,0xe0d4bd,0xaaa18e];
+ const color=colors[Math.floor(Math.random()*colors.length)];
 
- const mesh=new THREE.Mesh(geometry,material);
+ const mesh=new THREE.Mesh(
+  geometry,
+  new THREE.MeshStandardMaterial({
+   color,
+   roughness:.95,
+   side:THREE.DoubleSide
+  })
+ );
+
  mesh.position.set(center.x,heightAt(center.x,center.z),center.z);
  mesh.castShadow=true;
  mesh.receiveShadow=true;
@@ -328,14 +366,16 @@ function makeBuilding(element){
    side:THREE.DoubleSide
   })
  );
+
  roof.position.set(center.x,heightAt(center.x,center.z)+h,center.z);
- roof.receiveShadow=true;
  world.add(roof);
 
  buildingPolys.push(poly);
 }
 
-/* SILNICE – PLOCHÉ PÁSOVÉ GEOMETRIE, NIKOLIV TRUBKY */
+/* =====================================
+   PLOCHÉ SILNICE
+===================================== */
 
 function roadWidth(type){
  const widths={
@@ -352,9 +392,10 @@ function makeRoad(element){
 
  const type=(element.tags||{}).highway||'residential';
  const width=roadWidth(type);
+
  const points=element.geometry.map(p=>{
   const q=geoToWorld(p.lat,p.lon);
-  return new THREE.Vector3(q.x,heightAt(q.x,q.z)+0.16,q.z);
+  return new THREE.Vector3(q.x,heightAt(q.x,q.z)+.18,q.z);
  });
 
  const vertices=[];
@@ -363,9 +404,11 @@ function makeRoad(element){
  for(let i=0;i<points.length;i++){
   const prev=points[Math.max(0,i-1)];
   const next=points[Math.min(points.length-1,i+1)];
+
   const dx=next.x-prev.x;
   const dz=next.z-prev.z;
   const len=Math.hypot(dx,dz)||1;
+
   const nx=-dz/len;
   const nz=dx/len;
   const p=points[i];
@@ -390,61 +433,178 @@ function makeRoad(element){
  geometry.computeVertexNormals();
 
  const color=(type==='footway'||type==='path')?0x9b927c:0x555753;
- const material=new THREE.MeshStandardMaterial({
-  color,
-  roughness:1,
-  metalness:0,
-  side:THREE.DoubleSide
- });
 
- const mesh=new THREE.Mesh(geometry,material);
+ const mesh=new THREE.Mesh(
+  geometry,
+  new THREE.MeshStandardMaterial({
+   color,
+   roughness:1,
+   metalness:0,
+   side:THREE.DoubleSide
+  })
+ );
+
  mesh.receiveShadow=true;
  world.add(mesh);
 }
 
-/* VEGETACE */
+/* =====================================
+   NAČTENÍ OPENSTREETMAP
+===================================== */
+
+async function fetchWithTimeout(url,options={},timeout=18000){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeout);
+
+ try{
+  return await fetch(url,{
+   ...options,
+   signal:controller.signal
+  });
+ }finally{
+  clearTimeout(timer);
+ }
+}
+
+async function loadOSM(){
+ const south=48.78;
+ const west=16.60;
+ const north=48.83;
+ const east=16.68;
+
+ const query=`
+[out:json][timeout:35];
+(
+ way["building"](${south},${west},${north},${east});
+ way["highway"](${south},${west},${north},${east});
+);
+out geom;
+`;
+
+ const endpoints=[
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+ ];
+
+ let data=null;
+ let lastError='';
+
+ for(const endpoint of endpoints){
+  try{
+   status('Načítám data města…',62,'Spojuji se se serverem OpenStreetMap.');
+   const response=await fetchWithTimeout(endpoint,{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'data='+encodeURIComponent(query)
+   },18000);
+
+   if(!response.ok)throw new Error('Server HTTP '+response.status);
+
+   data=await response.json();
+   if(data&&Array.isArray(data.elements))break;
+  }catch(e){
+   lastError=e.message;
+   console.warn('OpenStreetMap:',e);
+  }
+ }
+
+ if(!data||!Array.isArray(data.elements)){
+  throw new Error('OpenStreetMap neodpovídá. '+lastError);
+ }
+
+ let buildings=0;
+ let roads=0;
+ const elements=data.elements;
+
+ for(let i=0;i<elements.length;i++){
+  const element=elements[i];
+  if(element.type!=='way'||!element.geometry)continue;
+
+  const tags=element.tags||{};
+
+  if(tags.building){
+   makeBuilding(element);
+   buildings++;
+  }else if(tags.highway){
+   makeRoad(element);
+   roads++;
+  }
+
+  if(i%250===0){
+   status('Vytvářím město Mikulov…',65+Math.round(i/elements.length*18));
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+ }
+
+ return {buildings,roads};
+}
+
+/* =====================================
+   STROMY
+===================================== */
 
 function addTrees(){
+ const count=350;
+
  const treeGeo=new THREE.ConeGeometry(2.2,7,7);
- const treeMat=new THREE.MeshStandardMaterial({color:0x476b3d,roughness:1});
+ const treeMat=new THREE.MeshStandardMaterial({
+  color:0x476b3d,
+  roughness:1
+ });
+
  const trunkGeo=new THREE.CylinderGeometry(.25,.35,2.2,5);
- const trunkMat=new THREE.MeshStandardMaterial({color:0x72563b});
+ const trunkMat=new THREE.MeshStandardMaterial({
+  color:0x72563b
+ });
 
- const treeCount=420;
+ const trees=new THREE.InstancedMesh(treeGeo,treeMat,count);
+ const trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,count);
  const dummy=new THREE.Object3D();
- const trees=new THREE.InstancedMesh(treeGeo,treeMat,treeCount);
- const trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,treeCount);
 
- let count=0;
- for(let i=0;i<treeCount*3&&count<treeCount;i++){
-  const x=(Math.random()-.5)*AREA*.95;
-  const z=(Math.random()-.5)*AREA*.95;
+ let used=0;
+
+ for(let i=0;i<count*3&&used<count;i++){
+  const x=(Math.random()-.5)*AREA*.94;
+  const z=(Math.random()-.5)*AREA*.94;
 
   if(isBlocked(x,z))continue;
 
   const y=heightAt(x,z);
-  if(!Number.isFinite(y))continue;
-
   const scale=.7+Math.random()*.8;
+
   dummy.position.set(x,y+3.4*scale,z);
   dummy.scale.set(scale,scale,scale);
   dummy.rotation.y=Math.random()*Math.PI;
   dummy.updateMatrix();
-  trees.setMatrixAt(count,dummy.matrix);
+  trees.setMatrixAt(used,dummy.matrix);
 
   dummy.position.set(x,y+1.1*scale,z);
-  dummy.scale.set(scale,scale,scale);
   dummy.updateMatrix();
-  trunks.setMatrixAt(count,dummy.matrix);
-  count++;
+  trunks.setMatrixAt(used,dummy.matrix);
+
+  used++;
  }
 
- trees.count=count;
- trunks.count=count;
- world.add(trees,trunks);
+ trees.count=used;
+ trunks.count=used;
+ world.add(trees);
+ world.add(trunks);
 }
 
-/* POSTAVA */
+/* =====================================
+   POSTAVA
+===================================== */
+
+function findSpawn(){
+ for(let r=0;r<300;r+=12){
+  for(let a=0;a<Math.PI*2;a+=Math.PI/8){
+   const x=Math.cos(a)*r;
+   const z=Math.sin(a)*r;
+   if(!isBlocked(x,z))return {x,z};
+  }
+ }
+ return {x:0,z:0};
+}
 
 function createPlayer(){
  player=new THREE.Group();
@@ -462,10 +622,10 @@ function createPlayer(){
   new THREE.MeshStandardMaterial({color:0xd9ad86,roughness:.9})
  );
  head.position.y=2.55;
- head.castShadow=true;
  player.add(head);
 
  const legMat=new THREE.MeshStandardMaterial({color:0x28343d});
+
  for(const x of [-.28,.28]){
   const leg=new THREE.Mesh(
    new THREE.CylinderGeometry(.16,.18,.85,7),
@@ -481,86 +641,15 @@ function createPlayer(){
  world.add(player);
 }
 
-function findSpawn(){
- for(let r=0;r<300;r+=12){
-  for(let a=0;a<Math.PI*2;a+=Math.PI/8){
-   const x=Math.cos(a)*r;
-   const z=Math.sin(a)*r;
-   if(!isBlocked(x,z))return {x,z};
-  }
- }
- return {x:0,z:0};
-}
-
-/* OSM DATA */
-
-async function loadOSM(){
- const south=48.78;
- const west=16.60;
- const north=48.83;
- const east=16.68;
-
- const query=`
-[out:json][timeout:45];
-(
- way["building"](${south},${west},${north},${east});
- way["highway"](${south},${west},${north},${east});
-);
-out geom;
-`;
-
- const endpoints=[
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter'
- ];
-
- let data=null;
-
- for(const endpoint of endpoints){
-  try{
-   const response=await fetch(endpoint,{
-    method:'POST',
-    headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'data='+encodeURIComponent(query)
-   });
-   if(!response.ok)throw new Error('HTTP '+response.status);
-   data=await response.json();
-   if(data.elements)break;
-  }catch(e){
-   console.warn('OSM server:',e);
-  }
- }
-
- if(!data||!data.elements)throw new Error('Město se nepodařilo načíst');
-
- const elements=data.elements;
- let buildings=0,roads=0;
-
- for(const element of elements){
-  if(element.type!=='way'||!element.geometry)continue;
-  const tags=element.tags||{};
-
-  if(tags.building){
-   makeBuilding(element);
-   buildings++;
-  }else if(tags.highway){
-   makeRoad(element);
-   roads++;
-  }
- }
-
- cityLoaded=true;
- $('info').textContent='Mikulov · '+buildings+' budov · '+roads+' silnic';
- return {buildings,roads};
-}
-
-/* SVĚTLO A OBLOHA */
+/* =====================================
+   SVĚTLO A DEN/NOC
+===================================== */
 
 function setupLights(){
- const ambient=new THREE.HemisphereLight(0xc9ddf2,0x55503e,1.6);
+ const ambient=new THREE.HemisphereLight(0xc9ddf2,0x55503e,1.5);
  scene.add(ambient);
 
- const sun=new THREE.DirectionalLight(0xffe2b9,2.0);
+ const sun=new THREE.DirectionalLight(0xffe2b9,2);
  sun.position.set(-500,1000,400);
  sun.castShadow=true;
  sun.shadow.mapSize.set(1024,1024);
@@ -581,28 +670,33 @@ function updateDayNight(dt){
  scene.userData.sun.intensity=.3+daylight*2;
  scene.userData.ambient.intensity=.55+daylight*1.25;
 
- const sky=new THREE.Color().lerpColors(
+ scene.background=new THREE.Color().lerpColors(
   new THREE.Color(0x101c32),
   new THREE.Color(0x9bbbd0),
   daylight
  );
- scene.background=sky;
 }
 
-/* OVLÁDÁNÍ */
+/* =====================================
+   JOYSTICK A KAMERA
+===================================== */
 
 function updateJoystick(event){
  const rect=$('joystick').getBoundingClientRect();
  const cx=rect.left+rect.width/2;
  const cy=rect.top+rect.height/2;
+
  let dx=event.clientX-cx;
  let dy=event.clientY-cy;
+
  const max=43;
  const length=Math.hypot(dx,dy);
+
  if(length>max){
   dx=dx/length*max;
   dy=dy/length*max;
  }
+
  joyX=dx/max;
  joyY=dy/max;
  $('stick').style.transform='translate('+dx+'px,'+dy+'px)';
@@ -612,41 +706,59 @@ $('joystick').addEventListener('pointerdown',e=>{
  $('joystick').setPointerCapture(e.pointerId);
  updateJoystick(e);
 });
+
 $('joystick').addEventListener('pointermove',e=>{
  if(e.buttons||e.pressure>0)updateJoystick(e);
 });
+
 function resetJoystick(){
  joyX=0;
  joyY=0;
  $('stick').style.transform='translate(0px,0px)';
 }
+
 $('joystick').addEventListener('pointerup',resetJoystick);
 $('joystick').addEventListener('pointercancel',resetJoystick);
 
-rendererPointerSetup();
-
 function rendererPointerSetup(){
  let active=false;
+
  renderer.domElement.addEventListener('pointerdown',e=>{
   active=true;
   lastPointerX=e.clientX;
   lastPointerY=e.clientY;
  });
+
  window.addEventListener('pointerup',()=>active=false);
+ window.addEventListener('pointercancel',()=>active=false);
+
  window.addEventListener('pointermove',e=>{
   if(!active||!running)return;
+
   const dx=e.clientX-lastPointerX;
   const dy=e.clientY-lastPointerY;
+
   lastPointerX=e.clientX;
   lastPointerY=e.clientY;
+
   yaw-=dx*.006;
   pitch=Math.max(-.1,Math.min(.8,pitch+dy*.003));
  });
 }
 
 const keys={};
-window.addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
-window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+window.addEventListener('keydown',e=>{
+ keys[e.key.toLowerCase()]=true;
+});
+
+window.addEventListener('keyup',e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+/* =====================================
+   POHYB POSTAVY
+===================================== */
 
 function movePlayer(dt){
  if(!player)return;
@@ -660,7 +772,10 @@ function movePlayer(dt){
  if(keys.d||keys.arrowright)side=1;
 
  const length=Math.hypot(forward,side);
- if(length>1){forward/=length;side/=length;}
+ if(length>1){
+  forward/=length;
+  side/=length;
+ }
 
  const speed=13;
  const fx=Math.sin(yaw);
@@ -720,12 +835,15 @@ function updateCamera(dt){
  );
 }
 
-/* ULOŽENÍ POZICE */
+/* =====================================
+   ULOŽENÍ POZICE
+===================================== */
 
 function saveGame(){
  if(!player)return;
+
  try{
-  localStorage.setItem('mik11_position',JSON.stringify({
+  localStorage.setItem('mik12_position',JSON.stringify({
    x:player.position.x,
    z:player.position.z,
    yaw
@@ -735,13 +853,15 @@ function saveGame(){
 
 function loadGamePosition(){
  try{
-  const data=JSON.parse(localStorage.getItem('mik11_position'));
-  if(data&&player){
+  const data=JSON.parse(localStorage.getItem('mik12_position'));
+
+  if(data&&player&&Number.isFinite(data.x)&&Number.isFinite(data.z)){
    if(!isBlocked(data.x,data.z)){
     player.position.x=data.x;
     player.position.z=data.z;
     player.position.y=heightAt(data.x,data.z);
    }
+
    if(Number.isFinite(data.yaw))yaw=data.yaw;
   }
  }catch(e){}
@@ -751,14 +871,20 @@ $('home').addEventListener('click',()=>{
  yaw=0;
  pitch=.22;
 });
+
 $('jump').addEventListener('click',()=>{
- if(player&&Math.abs(player.position.y-playerGround)<.2)jumpVelocity=8;
+ if(player&&Math.abs(player.position.y-playerGround)<.2){
+  jumpVelocity=8;
+ }
 });
 
-/* HLAVNÍ SMYČKA */
+/* =====================================
+   HLAVNÍ SMYČKA
+===================================== */
 
 function animate(){
  requestAnimationFrame(animate);
+
  const dt=Math.min(clock.getDelta(),.05);
 
  if(running){
@@ -766,14 +892,21 @@ function animate(){
   updateCamera(dt);
   updateDayNight(dt);
  }
+
  renderer.render(scene,camera);
 }
 
-/* SPUŠTĚNÍ HRY */
+/* =====================================
+   START HRY
+===================================== */
 
 async function initialize(){
  try{
-  status('Vytvářím 3D svět…',8);
+  status('Vytvářím 3D svět…',5);
+
+  if(!window.THREE){
+   throw new Error('Nepodařilo se načíst knihovnu Three.js.');
+  }
 
   scene=new THREE.Scene();
   scene.background=new THREE.Color(0x9bbbd0);
@@ -785,44 +918,61 @@ async function initialize(){
    .1,
    10000
   );
+
   camera.position.set(0,15,30);
 
   renderer=new THREE.WebGLRenderer({
-   antialias:true,
+   antialias:false,
    alpha:false,
    powerPreference:'high-performance'
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.25));
   renderer.setSize(window.innerWidth,window.innerHeight);
-  renderer.shadowMap.enabled=true;
-  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.1;
+  renderer.shadowMap.enabled=false;
+
   document.body.appendChild(renderer.domElement);
+
+  /* DŮLEŽITÉ: kamera se nastavuje až po vytvoření rendereru */
+  rendererPointerSetup();
 
   world=new THREE.Group();
   scene.add(world);
-  clock=new THREE.Clock();
 
+  clock=new THREE.Clock();
   setupLights();
 
-  status('Načítám skutečné výšky krajiny…',18);
+  status('Načítám výšková data krajiny…',12,'Připojuji se k výškovým mapám.');
+
   await loadElevationTiles();
 
-  status('Vytvářím kopce a terén…',48);
+  status('Vytvářím terén a kopce…',45);
   createTerrain();
 
   camera.position.set(0,heightAt(0,0)+20,35);
 
-  status('Načítám budovy a silnice Mikulova…',60);
-  const city=await loadOSM();
+  status('Načítám budovy a silnice…',55,'Načítám data OpenStreetMap.');
 
-  status('Připravuji okolní vegetaci…',88);
+  let city={buildings:0,roads:0};
+  let cityWarning='';
+
+  try{
+   city=await loadOSM();
+  }catch(e){
+   cityWarning=' · Město se nepodařilo načíst';
+   console.warn(e);
+  }
+
+  status('Připravuji okolní krajinu…',85);
   addTrees();
 
   createPlayer();
   loadGamePosition();
+
+  $('info').textContent='Mikulov · '+city.buildings+' budov · '+city.roads+' silnic'+cityWarning;
 
   status('Svět je připraven!',100);
 
@@ -830,8 +980,8 @@ async function initialize(){
   $('mission').style.display='block';
   $('joystick').style.display='block';
   $('buttons').style.display='flex';
-
   $('loading').style.display='none';
+  $('start').style.display='flex';
 
   $('play').addEventListener('click',()=>{
    running=true;
@@ -844,13 +994,19 @@ async function initialize(){
 
  }catch(error){
   console.error(error);
-  $('loadtext').textContent='Chyba při načítání: '+error.message;
+  $('loadtext').textContent='Chyba: '+error.message;
+  $('loadhint').textContent='Obnov stránku a zkus načíst hru znovu.';
   $('bar').style.background='#e17b70';
  }
 }
 
+/* =====================================
+   ZMĚNA VELIKOSTI OBRAZOVKY
+===================================== */
+
 window.addEventListener('resize',()=>{
  if(!camera||!renderer)return;
+
  camera.aspect=window.innerWidth/window.innerHeight;
  camera.updateProjectionMatrix();
  renderer.setSize(window.innerWidth,window.innerHeight);
