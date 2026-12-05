@@ -1,0 +1,827 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HREJ MIKULOV 3D · 2.2</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#91c5e0;font-family:Arial;touch-action:none}
+#game{position:fixed;inset:0}
+#ui{position:fixed;inset:0;pointer-events:none;color:white}
+#title{position:absolute;top:14px;left:12px;background:#102638e8;padding:12px;border-radius:12px;font-weight:bold}
+#status{position:absolute;top:62px;left:12px;right:12px;background:#102638dd;padding:10px;border-radius:10px;font-size:12px}
+#joy{position:absolute;bottom:25px;left:22px;width:125px;height:125px;border-radius:50%;background:#10263866;border:2px solid white;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:37px;top:37px;width:48px;height:48px;border-radius:50%;background:white}
+#look{position:absolute;right:0;bottom:0;width:55%;height:75%;pointer-events:auto;touch-action:none}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="ui">
+ <div id="title">HREJ MIKULOV 3D · 2.2</div>
+ <div id="status">Připravuji Mikulov…</div>
+ <div id="joy"><div id="stick"></div></div>
+ <div id="look"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+
+// ZÁKLAD
+const CENTER_LON=16.6376,CENTER_LAT=48.8055;
+const SCALE=111320,COS=Math.cos(CENTER_LAT*Math.PI/180);
+const status=document.getElementById('status');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x91c5e0);
+scene.fog=new THREE.Fog(0x91c5e0,260,1650);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,4000);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.1;
+document.getElementById('game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x71805a,1.9));
+const sun=new THREE.DirectionalLight(0xffffff,1.7);
+sun.position.set(-300,500,200);scene.add(sun);
+
+function world(lon,lat){
+ return {x:(lon-CENTER_LON)*SCALE*COS,z:-(lat-CENTER_LAT)*SCALE};
+}
+function mat(color,roughness=1){return new THREE.MeshStandardMaterial({color,roughness})}
+
+// TERÉN
+const TERRAIN_ZOOM=13,TERRAIN_SIZE=7000,TERRAIN_SEGMENTS=260;
+const terrainTiles=new Map();
+let baseElevation=0,terrainHeights=null;
+
+function tilePosition(lon,lat){
+ const n=2**TERRAIN_ZOOM,latRad=lat*Math.PI/180;
+ return {x:(lon+180)/360*n,y:(1-Math.asinh(Math.tan(latRad))/Math.PI)/2*n};
+}
+function loadTile(x,y){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();img.crossOrigin='anonymous';
+  img.onload=()=>{
+   try{
+    const c=document.createElement('canvas');c.width=c.height=256;
+    const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+    terrainTiles.set(`${x}/${y}`,ctx.getImageData(0,0,256,256).data);resolve();
+   }catch(e){reject(e)}
+  };
+  img.onerror=()=>reject(new Error('Výšková dlaždice není dostupná'));
+  img.src=`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${TERRAIN_ZOOM}/${x}/${y}.png`;
+ });
+}
+function getElevation(lon,lat){
+ const p=tilePosition(lon,lat),tx=Math.floor(p.x),ty=Math.floor(p.y);
+ const pixels=terrainTiles.get(`${tx}/${ty}`);if(!pixels)return baseElevation;
+ const fx=Math.max(0,Math.min(255.999,(p.x-tx)*256));
+ const fy=Math.max(0,Math.min(255.999,(p.y-ty)*256));
+ const x0=Math.floor(fx),y0=Math.floor(fy),x1=Math.min(255,x0+1),y1=Math.min(255,y0+1);
+ const ux=fx-x0,uy=fy-y0;
+ function pixel(x,y){const i=(y*256+x)*4;return pixels[i]*256+pixels[i+1]+pixels[i+2]/256-32768}
+ const a=pixel(x0,y0),b=pixel(x1,y0),c=pixel(x0,y1),d=pixel(x1,y1);
+ return (a*(1-ux)+b*ux)*(1-uy)+(c*(1-ux)+d*ux)*uy;
+}
+function rawElevationAtWorld(x,z){
+ return getElevation(CENTER_LON+x/(SCALE*COS),CENTER_LAT-z/SCALE)-baseElevation;
+}
+function terrainSurfaceAtWorld(x,z){
+ if(!terrainHeights)return rawElevationAtWorld(x,z);
+ const half=TERRAIN_SIZE/2;
+ if(x < -half||x > half||z < -half||z > half)return rawElevationAtWorld(x,z);
+ const s=TERRAIN_SEGMENTS,stride=s+1;
+ const gx=(x+half)/TERRAIN_SIZE*s,gz=(z+half)/TERRAIN_SIZE*s;
+ const ix=Math.min(s-1,Math.max(0,Math.floor(gx)));
+ const iz=Math.min(s-1,Math.max(0,Math.floor(gz)));
+ const u=Math.max(0,Math.min(1,gx-ix)),v=Math.max(0,Math.min(1,gz-iz));
+ const a=iz*stride+ix,b=(iz+1)*stride+ix,c=(iz+1)*stride+ix+1,d=iz*stride+ix+1;
+ const ha=terrainHeights[a],hb=terrainHeights[b],hc=terrainHeights[c],hd=terrainHeights[d];
+ return u+v<=1?ha*(1-u-v)+hb*v+hd*u:hb*(1-u)+hc*(u+v-1)+hd*(1-v);
+}
+function elevationAtWorld(x,z){return terrainSurfaceAtWorld(x,z)}
+
+async function loadTerrain(){
+ status.textContent='Načítám výšková data…';
+ const a=tilePosition(16.58,48.84),b=tilePosition(16.70,48.77);
+ const minX=Math.floor(Math.min(a.x,b.x))-1,maxX=Math.floor(Math.max(a.x,b.x))+1;
+ const minY=Math.floor(Math.min(a.y,b.y))-1,maxY=Math.floor(Math.max(a.y,b.y))+1;
+ const jobs=[];
+ for(let x=minX;x<=maxX;x++)for(let y=minY;y<=maxY;y++)jobs.push(loadTile(x,y));
+ await Promise.all(jobs);
+ baseElevation=getElevation(CENTER_LON,CENTER_LAT);
+ status.textContent='Vytvářím terén Mikulova…';
+ const geo=new THREE.PlaneGeometry(TERRAIN_SIZE,TERRAIN_SIZE,TERRAIN_SEGMENTS,TERRAIN_SEGMENTS);
+ geo.rotateX(-Math.PI/2);
+ const pos=geo.attributes.position;
+ terrainHeights=new Float32Array(pos.count);
+ for(let i=0;i<pos.count;i++){
+  const h=rawElevationAtWorld(pos.getX(i),pos.getZ(i));
+  terrainHeights[i]=h;pos.setY(i,h);
+ }
+ pos.needsUpdate=true;geo.computeVertexNormals();
+ scene.add(new THREE.Mesh(geo,mat(0x718d5c)));
+}
+
+// KOLIZE
+const collisionGrid=new Map(),GRID_SIZE=80,PLAYER_RADIUS=.65;
+function addCollider(points){
+ let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ for(const p of points){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z)}
+ for(let x=Math.floor(minX/GRID_SIZE);x<=Math.floor(maxX/GRID_SIZE);x++)
+ for(let z=Math.floor(minZ/GRID_SIZE);z<=Math.floor(maxZ/GRID_SIZE);z++){
+  const key=`${x},${z}`;if(!collisionGrid.has(key))collisionGrid.set(key,[]);
+  collisionGrid.get(key).push(points);
+ }
+}
+function pointInPolygon(x,z,p){
+ let inside=false;
+ for(let i=0,j=p.length-1;i<p.length;j=i++){
+  const a=p[i],b=p[j];
+  if((a.z>z)!==(b.z>z)&&x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)inside=!inside;
+ }
+ return inside;
+}
+function distanceToSegment(px,pz,a,b){
+ const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz;
+ const t=Math.max(0,Math.min(1,l?((px-a.x)*dx+(pz-a.z)*dz)/l:0));
+ return Math.hypot(px-a.x-dx*t,pz-a.z-dz*t);
+}
+function isBlocked(x,z){
+ const cx=Math.floor(x/GRID_SIZE),cz=Math.floor(z/GRID_SIZE);
+ for(let gx=cx-1;gx<=cx+1;gx++)for(let gz=cz-1;gz<=cz+1;gz++){
+  const list=collisionGrid.get(`${gx},${gz}`);if(!list)continue;
+  for(const p of list){
+   if(pointInPolygon(x,z,p))return true;
+   for(let i=0;i<p.length;i++)if(distanceToSegment(x,z,p[i],p[(i+1)%p.length])<PLAYER_RADIUS)return true;
+  }
+ }
+ return false;
+}
+
+// BUDOVY A STŘECHY
+const wallColors=[0xd9c7aa,0xe5d7bd,0xcab69a,0xe8dfce,0xbfae98,0xd7bda0,0xc8c6b5,0xe0d0b8,0xb9b09e,0xdac9b4];
+const roofColors=[0x75463a,0x8c5141,0x6d4038,0x9a5945,0x77716b,0x655b53];
+const windowPositions=[],doorPositions=[];
+
+function isConvexPolygon(p){
+ let sign=0;
+ for(let i=0;i<p.length;i++){
+  const a=p[i],b=p[(i+1)%p.length],c=p[(i+2)%p.length];
+  const cross=(b.x-a.x)*(c.z-b.z)-(b.z-a.z)*(c.x-b.x);
+  if(Math.abs(cross)<.001)continue;
+  if(!sign)sign=Math.sign(cross);else if(Math.sign(cross)!==sign)return false;
+ }
+ return sign!==0;
+}
+function clipRoofPolygon(points,nx,nz,bound,less){
+ const out=[];
+ for(let i=0;i<points.length;i++){
+  const a=points[i],b=points[(i+1)%points.length];
+  const av=a.x*nx+a.z*nz,bv=b.x*nx+b.z*nz;
+  const ia=less?av<=bound+.0001:av>=bound-.0001;
+  const ib=less?bv<=bound+.0001:bv>=bound-.0001;
+  if(ia)out.push({x:a.x,z:a.z});
+  if(ia!==ib){const t=(bound-av)/(bv-av);out.push({x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t})}
+ }
+ return out;
+}
+function roofFace(points,height,material,nx,nz,mid,half,rise){
+ if(points.length<3)return;
+ const shape=new THREE.Shape();shape.moveTo(points[0].x,-points[0].z);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i].x,-points[i].z);
+ shape.closePath();
+ const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);
+ const pos=geo.attributes.position;
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),z=pos.getZ(i),b=x*nx+z*nz;
+  const f=Math.max(0,Math.min(1,1-Math.abs(b-mid)/half));
+  pos.setY(i,elevationAtWorld(x,z)+height+.12+rise*f);
+ }
+ pos.needsUpdate=true;geo.computeVertexNormals();scene.add(new THREE.Mesh(geo,material));
+}
+function addRoof(points,height,color){
+ const material=new THREE.MeshStandardMaterial({color,side:THREE.DoubleSide,roughness:1});
+ let longest=null,longestLength=0;
+ for(let i=0;i<points.length;i++){
+  const a=points[i],b=points[(i+1)%points.length],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz);
+  if(l>longestLength){longestLength=l;longest={dx,dz}}
+ }
+ if(!longest||longestLength<5||!isConvexPolygon(points)){
+  roofFace(points,height,material,0,0,0,1,0);return;
+ }
+ const len=Math.hypot(longest.dx,longest.dz),ax=longest.dx/len,az=longest.dz/len,nx=-az,nz=ax;
+ let min=Infinity,max=-Infinity;
+ for(const p of points){const b=p.x*nx+p.z*nz;min=Math.min(min,b);max=Math.max(max,b)}
+ const width=max-min,mid=(min+max)/2,half=width/2;
+ if(width<2.5){roofFace(points,height,material,0,0,0,1,0);return}
+ const rise=Math.max(1,Math.min(3,width*.22));
+ roofFace(clipRoofPolygon(points,nx,nz,mid,true),height,material,nx,nz,mid,half,rise);
+ roofFace(clipRoofPolygon(points,nx,nz,mid,false),height,material,nx,nz,mid,half,rise);
+}
+function addBuilding(e){
+ const coords=e.geometry;if(!coords||coords.length<4)return;
+ const points=coords.map(p=>world(p.lon,p.lat));
+ if(Math.hypot(points[0].x-points.at(-1).x,points[0].z-points.at(-1).z)<.2)points.pop();
+ if(points.length<3)return;
+ addCollider(points);
+ const shape=new THREE.Shape();shape.moveTo(points[0].x,-points[0].z);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i].x,-points[i].z);
+ shape.closePath();
+ const tags=e.tags||{};
+ let height=parseFloat(tags.height);
+ if(!Number.isFinite(height)){const levels=parseFloat(tags['building:levels']);height=Number.isFinite(levels)?levels*3.1:7}
+ height=Math.max(3,Math.min(height,70));
+ const geo=new THREE.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,curveSegments:1});
+ geo.rotateX(-Math.PI/2);
+ const pos=geo.attributes.position;
+ for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);pos.setY(i,pos.getY(i)+elevationAtWorld(x,z))}
+ pos.needsUpdate=true;geo.computeVertexNormals();
+ scene.add(new THREE.Mesh(geo,mat(wallColors[Math.abs(e.id)%wallColors.length])));
+ addRoof(points,height,roofColors[Math.abs(e.id*7)%roofColors.length]);
+
+ let longest=null,longestLength=0,cx=0,cz=0;
+ points.forEach(p=>{cx+=p.x;cz+=p.z});cx/=points.length;cz/=points.length;
+ for(let i=0;i<points.length;i++){
+  const a=points[i],b=points[(i+1)%points.length],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz);
+  if(l>longestLength){longestLength=l;longest={a,b,dx,dz,l}}
+ }
+ if(!longest||longest.l<5)return;
+ const {a,b,dx,dz,l}=longest;
+ let nx=-dz/l,nz=dx/l,mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
+ if(nx*(cx-mx)+nz*(cz-mz)>0){nx=-nx;nz=-nz}
+ const yaw=Math.atan2(-dz,dx),count=Math.min(5,Math.floor(l/3.5));
+ for(let i=0;i<count;i++){
+  const t=(i+.5)/count,x=a.x+dx*t+nx*.13,z=a.z+dz*t+nz*.13;
+  windowPositions.push({x,y:elevationAtWorld(x,z)+2,z,yaw});
+  if(height>8)windowPositions.push({x,y:elevationAtWorld(x,z)+5,z,yaw});
+ }
+ const x=mx+nx*.16,z=mz+nz*.16;
+ doorPositions.push({x,y:elevationAtWorld(x,z)+1.05,z,yaw});
+}
+function createFacadeDetails(){
+ const dummy=new THREE.Object3D();
+ if(windowPositions.length){
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.85,1.05,.12),mat(0x354c5a,.5),windowPositions.length);
+  windowPositions.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,p.yaw,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});
+  mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);
+ }
+ if(doorPositions.length){
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,2.1,.16),mat(0x59402c),doorPositions.length);
+  doorPositions.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,p.yaw,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});
+  mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);
+ }
+}
+
+// SILNICE, CHODNÍKY A TRASY
+const roadPaths=[];
+function addRoadRibbon(points,width,material,yOffset=.15){
+ if(points.length<2)return;
+ const vertices=[],indices=[];
+ for(let i=0;i<points.length;i++){
+  const prev=points[Math.max(0,i-1)],next=points[Math.min(points.length-1,i+1)];
+  const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.hypot(dx,dz)||1;
+  const nx=-dz/len*width/2,nz=dx/len*width/2;
+  const lx=points[i].x+nx,lz=points[i].z+nz,rx=points[i].x-nx,rz=points[i].z-nz;
+  vertices.push(lx,elevationAtWorld(lx,lz)+yOffset,lz,rx,elevationAtWorld(rx,rz)+yOffset,rz);
+  if(i){const n=i*2;indices.push(n-2,n-1,n,n-1,n+1,n)}
+ }
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geo.setIndex(indices);geo.computeVertexNormals();
+ scene.add(new THREE.Mesh(geo,material));
+}
+function addRoad(e){
+ const coords=e.geometry;if(!coords||coords.length<2)return;
+ const type=e.tags?.highway||'residential',pts=coords.map(p=>world(p.lon,p.lat));
+ const widths={motorway:11,trunk:10,primary:9,secondary:8,tertiary:7,residential:6,unclassified:5,service:3.5,living_street:4,pedestrian:4,footway:1.7,path:1.5,cycleway:2};
+ const width=widths[type]||4;
+ const roadTypes=['motorway','trunk','primary','secondary','tertiary','residential','unclassified','service','living_street'];
+ const isRoad=roadTypes.includes(type);
+ if(isRoad&&width>=5)roadPaths.push({points:pts.map(p=>({x:p.x,z:p.z})),width,type});
+ addRoadRibbon(pts,width,mat(isRoad?0x45484b:0xb8aa91),.16);
+ if(isRoad&&width>=5){
+  const sidewalk=mat(0xb5aa98),curb=mat(0xc9c4b8),left=[],right=[];
+  for(let i=0;i<pts.length;i++){
+   const prev=pts[Math.max(0,i-1)],next=pts[Math.min(pts.length-1,i+1)];
+   const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len;
+   left.push({x:pts[i].x+nx*(width/2+.8),z:pts[i].z+nz*(width/2+.8)});
+   right.push({x:pts[i].x-nx*(width/2+.8),z:pts[i].z-nz*(width/2+.8)});
+  }
+  addRoadRibbon(left,1.6,sidewalk,.23);addRoadRibbon(right,1.6,sidewalk,.23);
+  addRoadRibbon(left,.22,curb,.37);addRoadRibbon(right,.22,curb,.37);
+ }
+ if(['primary','secondary','tertiary'].includes(type)){
+  const line=mat(0xe9e3ce);
+  for(let i=0;i<pts.length-1;i+=2)addRoadRibbon([pts[i],pts[i+1]],.12,line,.25);
+ }
+}
+
+// VEGETACE
+const vegetationMaterials={
+ forest:mat(0x315b32),scrub:mat(0x668447),meadow:mat(0x86a75b),
+ vineyard:mat(0x587d3c),grass:mat(0x779b50)
+};
+const treeTrunkGeometry=new THREE.CylinderGeometry(.12,.2,1.8,5);
+const treeTopGeometry=new THREE.ConeGeometry(1.05,3.2,6);
+const trunkMaterial=mat(0x63442c);
+const treeMaterials=[mat(0x28552e),mat(0x376b38),mat(0x477b3d)];
+const treePositions=[],vinePositions=[];
+const MAX_TREES=1200,MAX_VINES=2500;
+
+function randomPointInPolygon(p){
+ let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ for(const q of p){minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}
+ for(let i=0;i<25;i++){const x=minX+Math.random()*(maxX-minX),z=minZ+Math.random()*(maxZ-minZ);if(pointInPolygon(x,z,p))return{x,z}}
+ return null;
+}
+function addVegetation(e){
+ const coords=e.geometry;if(!coords||coords.length<4)return;
+ const points=coords.map(p=>world(p.lon,p.lat));
+ if(Math.hypot(points[0].x-points.at(-1).x,points[0].z-points.at(-1).z)<.2)points.pop();
+ if(points.length<3)return;
+ const t=e.tags||{};
+ let type='grass';
+ if(t.landuse==='forest'||t.natural==='wood')type='forest';
+ else if(t.landuse==='vineyard')type='vineyard';
+ else if(t.natural==='scrub')type='scrub';
+ else if(t.landuse==='meadow')type='meadow';
+ const shape=new THREE.Shape();shape.moveTo(points[0].x,-points[0].z);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i].x,-points[i].z);
+ shape.closePath();
+ const geo=new THREE.ShapeGeometry(shape),pos=geo.attributes.position;
+ for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=-pos.getY(i);pos.setZ(i,elevationAtWorld(x,z)+.18)}
+ pos.needsUpdate=true;geo.computeVertexNormals();
+ const patch=new THREE.Mesh(geo,vegetationMaterials[type]);patch.rotation.x=-Math.PI/2;scene.add(patch);
+
+ if(type==='forest'||type==='scrub'){
+  const area=Math.abs(points.reduce((s,p,i)=>{const q=points[(i+1)%points.length];return s+p.x*q.z-q.x*p.z},0)/2);
+  const count=Math.min(100,Math.max(2,Math.floor(area/(type==='forest'?250:500))));
+  for(let i=0;i<count&&treePositions.length<MAX_TREES;i++){const p=randomPointInPolygon(points);if(p)treePositions.push({...p,scale:.75+Math.random()*.55})}
+ }
+ if(type==='vineyard'){
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(const p of points){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z)}
+  const sx=maxX-minX,sz=maxZ-minZ,alongX=sx>sz,length=Math.max(sx,sz),width=Math.min(sx,sz);
+  const rows=Math.min(12,Math.floor(width/5)),plants=Math.min(35,Math.floor(length/9));
+  for(let r=0;r<rows;r++)for(let j=0;j<plants&&vinePositions.length<MAX_VINES;j++){
+   const x=alongX?minX+(j+.5)*length/plants:minX+(r+.5)*width/rows;
+   const z=alongX?minZ+(r+.5)*width/rows:minZ+(j+.5)*length/plants;
+   if(pointInPolygon(x,z,points))vinePositions.push({x,z});
+  }
+ }
+}
+function createInstancedVegetation(){
+ status.textContent='Dokončuji stromy a vinice…';
+ const dummy=new THREE.Object3D();
+ if(treePositions.length){
+  const trunks=new THREE.InstancedMesh(treeTrunkGeometry,trunkMaterial,treePositions.length);
+  const tops=treeMaterials.map(m=>new THREE.InstancedMesh(treeTopGeometry,m,treePositions.length));
+  treePositions.forEach((p,i)=>{
+   const y=elevationAtWorld(p.x,p.z);dummy.position.set(p.x,y+.9*p.scale,p.z);
+   dummy.scale.setScalar(p.scale);dummy.rotation.set(0,0,0);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+  });
+  trunks.instanceMatrix.needsUpdate=true;scene.add(trunks);
+  tops.forEach((mesh,k)=>{
+   for(let i=0;i<treePositions.length;i++){
+    const p=treePositions[i],y=elevationAtWorld(p.x,p.z);
+    if(i%3===k){dummy.position.set(p.x,y+3*p.scale,p.z);dummy.scale.setScalar(p.scale)}
+    else{dummy.position.set(0,-10000,0);dummy.scale.setScalar(0)}
+    dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+   }
+   mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);
+  });
+ }
+ if(vinePositions.length){
+  const vines=new THREE.InstancedMesh(new THREE.SphereGeometry(.48,5,4),mat(0x426c31),vinePositions.length);
+  vinePositions.forEach((p,i)=>{dummy.position.set(p.x,elevationAtWorld(p.x,p.z)+.48,p.z);dummy.scale.set(1.5,.65,.7);dummy.updateMatrix();vines.setMatrixAt(i,dummy.matrix)});
+  vines.instanceMatrix.needsUpdate=true;scene.add(vines);
+ }
+}
+
+// DOMINANTY MIKULOVA
+const stone=mat(0xd8c6a9),lightStone=mat(0xe5d5ba),darkStone=mat(0x9b8064);
+const castleRoof=mat(0x713d35),roofLight=mat(0x8b4b3d);
+const windowMat=mat(0x344653,.5),wood=mat(0x513a2b),gold=mat(0xb99a54,.5);
+
+function addBox(parent,x,y,z,w,h,d,material,rotation=0){
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+ mesh.position.set(x,y,z);mesh.rotation.y=rotation;parent.add(mesh);return mesh;
+}
+function addCylinder(parent,x,y,z,r1,r2,h,material,segments=12){
+ const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,segments));
+ mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+function addCone(parent,x,y,z,r,h,material,segments=8){
+ const mesh=new THREE.Mesh(new THREE.ConeGeometry(r,h,segments));
+ mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+
+function addCastle(){
+ const p=world(16.636249,48.806616),g=elevationAtWorld(p.x,p.z);
+ const group=new THREE.Group();group.position.set(p.x,g,p.z);scene.add(group);
+ addBox(group,0,.35,0,105,.7,78,mat(0xaaa18c));
+ addBox(group,0,10,0,83,19,17,lightStone);addBox(group,0,20,0,85,2,18,stone);
+ for(let x=-35;x<=35;x+=10)for(const y of [5,11,16]){
+  addBox(group,x,y,8.65,1.5,2.1,.25,windowMat);
+  addBox(group,x,y,-8.65,1.5,2.1,.25,windowMat);
+ }
+ addBox(group,-43,7,0,17,13,57,stone);addBox(group,43,7,0,17,13,57,stone);
+ addBox(group,-43,14,0,18,1,58,lightStone);addBox(group,43,14,0,18,1,58,lightStone);
+ addBox(group,0,22,0,88,2,20,castleRoof);addBox(group,0,25,0,88,2,14,roofLight);
+ addBox(group,0,27,0,88,1,8,castleRoof);
+ for(const x of [-30,-10,10,30]){addBox(group,x,25,0,5,5,5,stone);addCone(group,x,29,0,3.5,6,castleRoof,4)}
+ for(const x of [-48,48])for(const z of [-29,29]){
+  addCylinder(group,x,11,z,6,7,22,lightStone,12);
+  addCylinder(group,x,22,z,7,7,1.5,darkStone,12);
+  addCone(group,x,29,z,7,13,castleRoof,8);addCone(group,x,36,z,1.1,3,gold,8);
+  for(let a=0;a<4;a++){
+   const angle=a*Math.PI/2;
+   addBox(group,x+Math.sin(angle)*6.05,12,z+Math.cos(angle)*6.05,1.2,2,.25,windowMat,angle);
+  }
+ }
+ addBox(group,0,5,9,12,10,1,stone);addBox(group,0,4,9.7,5,7,.35,wood);
+ addBox(group,0,9,9.9,8,1,.4,gold);addBox(group,0,12,9,14,1.2,2,darkStone);
+ for(let x=-32;x<=32;x+=16){addBox(group,x,3,17,2,6,2,stone);addBox(group,x,3,-17,2,6,2,stone)}
+ addBox(group,0,6,17,70,1.5,2,lightStone);addBox(group,0,6,-17,70,1.5,2,lightStone);
+ addBox(group,0,31,-4,9,10,9,lightStone);addBox(group,0,37,-4,10,2,10,darkStone);
+ addCone(group,0,44,-4,7,12,castleRoof,8);
+ addCollider([{x:p.x-56,z:p.z-42},{x:p.x+56,z:p.z-42},{x:p.x+56,z:p.z+42},{x:p.x-56,z:p.z+42}]);
+}
+function addChapel(){
+ const p=world(16.646194,48.806433),g=elevationAtWorld(p.x,p.z);
+ const group=new THREE.Group();group.position.set(p.x,g,p.z);scene.add(group);
+ addBox(group,0,.35,0,34,.7,28,mat(0xb5a58d));
+ for(let i=0;i<5;i++)addBox(group,0,.25+i*.35,15+i*1.5,18,.5,2.5,lightStone);
+ addBox(group,0,5,0,18,10,23,lightStone);addBox(group,0,10,0,19,1,24,stone);
+ addBox(group,0,12,0,20,1,25,castleRoof);
+ const l=addBox(group,-4.5,14,0,11,1,27,roofLight);l.rotation.z=-.48;
+ const r=addBox(group,4.5,14,0,11,1,27,roofLight);r.rotation.z=.48;
+ addBox(group,0,5,-15,14,9,9,stone);addCone(group,0,11,-15,8,5,castleRoof,4);
+ for(const z of [-8,0,8]){
+  addBox(group,-9.15,5,z,.25,3,1.6,windowMat);
+  addBox(group,9.15,5,z,.25,3,1.6,windowMat);
+ }
+ addBox(group,0,5,11.7,3,5,.3,wood);addBox(group,0,16,8,7,15,7,lightStone);
+ addBox(group,0,24,8,8,1,8,darkStone);addCone(group,0,31,8,5.5,9,castleRoof,4);
+ addCylinder(group,0,37,8,.25,.25,4,gold,8);
+ addBox(group,0,18,11.6,1.5,3,.2,windowMat);
+ addBox(group,0,40,8,.35,4,.35,gold);addBox(group,0,40.5,8,2.2,.35,.35,gold);
+ addCollider([{x:p.x-13,z:p.z-20},{x:p.x+13,z:p.z-20},{x:p.x+13,z:p.z+20},{x:p.x-13,z:p.z+20}]);
+}
+function addTownSquareFeature(){
+ const p=world(16.63755,48.80595),g=elevationAtWorld(p.x,p.z);
+ const group=new THREE.Group();group.position.set(p.x,g,p.z);scene.add(group);
+ addCylinder(group,0,.45,0,5.5,5.5,.9,lightStone,24);
+ addCylinder(group,0,1,0,4.6,4.6,.25,mat(0x779ba0),24);
+ addCylinder(group,0,1.5,0,1.1,1.5,1.2,stone,12);
+ addCylinder(group,0,2.5,0,1.5,1,.35,lightStone,16);
+ addCone(group,0,3.5,0,.65,1.7,gold,8);
+ const sx=12,sz=-10;
+ addBox(group,sx,.4,sz,5,.8,5,stone);addBox(group,sx,2,sz,2,3,2,lightStone);
+ addCylinder(group,sx,6,sz,.55,.8,6,stone,12);
+ addCylinder(group,sx,9.2,sz,1.1,.55,.8,darkStone,12);
+ addCone(group,sx,11,sz,1.2,2.8,gold,8);
+ addBox(group,sx,13,sz,.3,3,.3,gold);addBox(group,sx,13.3,sz,1.6,.3,.3,gold);
+}
+
+// HISTORICKÉ CENTRUM 2.2 – LAMPY, LAVIČKY, KOMÍNY, VÝVĚSNÍ ŠTÍTY
+function addHistoricCenterDetails(){
+ const iron=mat(0x252b2b),lantern=mat(0xffdca0);
+ const woodDark=mat(0x493326),woodLight=mat(0x795438);
+ const windowGlass=mat(0x8caaad,.35);
+ const awnings=[mat(0x9d3e32),mat(0xd8c6a5),mat(0x526b65),mat(0x9b7748)];
+
+ function lamp(x,z){
+  const g=new THREE.Group();g.position.set(x,elevationAtWorld(x,z),z);scene.add(g);
+  addCylinder(g,0,2.1,0,.09,.13,4.2,iron,8);
+  addCylinder(g,0,4.15,0,.45,.12,.18,iron,8);
+  addCylinder(g,0,4.55,0,.25,.25,.65,lantern,8);
+  addCylinder(g,0,4.95,0,.4,.15,.15,iron,8);
+  addCone(g,0,5.25,0,.38,.55,iron,8);
+ }
+ function bench(x,z,rotation=0){
+  const g=new THREE.Group();g.position.set(x,elevationAtWorld(x,z),z);
+  g.rotation.y=rotation;scene.add(g);
+  for(const px of [-.65,.65])addBox(g,px,.35,0,.12,.7,.12,iron);
+  addBox(g,0,.68,0,1.8,.14,.48,woodLight);
+  addBox(g,0,1.05,-.2,1.8,.65,.13,woodLight);
+  addBox(g,0,.3,0,1.8,.12,.5,woodDark);
+ }
+ function chimney(x,z,h=2.2){
+  const g=new THREE.Group();g.position.set(x,elevationAtWorld(x,z),z);scene.add(g);
+  addBox(g,0,h/2,0,.8,h,.8,mat(0x9a7962));
+  addBox(g,0,h,0,1,.18,1,mat(0x665348));
+  addBox(g,0,h+.18,0,.65,.12,.65,mat(0x4b4038));
+ }
+ function shop(x,z,rotation,color){
+  const g=new THREE.Group();g.position.set(x,elevationAtWorld(x,z),z);
+  g.rotation.y=rotation;scene.add(g);
+  addBox(g,0,3.8,0,1.7,.75,.16,woodDark);
+  addBox(g,0,3.8,.1,1.45,.5,.08,mat(0xb99a54));
+  addBox(g,0,3.8,.17,1.1,.12,.04,woodDark);
+  addBox(g,0,2.9,.8,2.5,.16,1.2,color);
+  for(let i=0;i<5;i++)addBox(g,-1+i*.5,2.78,1.38,.46,.3,.12,color);
+  addBox(g,0,1.5,.05,1.7,1.8,.12,windowMat);
+  addBox(g,0,1.5,.13,1.45,1.55,.08,windowGlass);
+ }
+ const square=world(16.63755,48.80595);
+ [[-25,-18],[25,-18],[-25,18],[25,18],[-38,0],[38,0],[0,-35],[0,35]]
+ .forEach(([x,z])=>lamp(square.x+x,square.z+z));
+ bench(square.x-17,square.z-12,.3);
+ bench(square.x+18,square.z+13,Math.PI+.3);
+ bench(square.x-32,square.z+5,Math.PI/2);
+
+ const chimneys=[
+  [16.6369,48.8057],[16.6379,48.8058],
+  [16.6383,48.8062],[16.6365,48.8061],
+  [16.6372,48.8052],[16.6381,48.8053]
+ ];
+ chimneys.forEach((p,i)=>{const q=world(p[0],p[1]);chimney(q.x,q.z,1.8+(i%3)*.45)});
+
+ const shops=[
+  [16.6368,48.8059,.3,0],
+  [16.6380,48.8059,2.7,2],
+  [16.6371,48.8064,1.2,1],
+  [16.6382,48.8063,2.1,3]
+ ];
+ shops.forEach(p=>{const q=world(p[0],p[1]);shop(q.x,q.z,p[2],awnings[p[3]])});
+}
+
+// ŽIVÉ MĚSTO – AUTA A CHODCI
+const movingCars=[],pedestrians=[],parkedCars=[];
+const carColors=[0xc52e28,0xeeeeea,0x202a35,0x315b91,0xb7a58a,0x333333,0xd5b52b,0x47715a,0x777777];
+
+function createCar(color){
+ const group=new THREE.Group();
+ const paint=mat(color,.55),glass=mat(0x263d4a,.3),rubber=mat(0x171717);
+ const lights=mat(0xf5e7bd),rearLights=mat(0xa51f1b);
+ addBox(group,0,.65,0,1.9,.65,3.8,paint);
+ addBox(group,0,1.18,-.15,1.55,.65,1.9,paint);
+ addBox(group,0,1.22,-.15,1.48,.5,1.72,glass);
+ const wheels=[];
+ for(const x of [-.98,.98])for(const z of [-1.25,1.25]){
+  const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,.22,10),rubber);
+  wheel.rotation.z=Math.PI/2;wheel.position.set(x,.4,z);group.add(wheel);wheels.push(wheel);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,.23,8),mat(0x888888));
+  hub.rotation.z=Math.PI/2;hub.position.set(x*1.01,.4,z);group.add(hub);
+ }
+ for(const x of [-.78,.78]){
+  const front=new THREE.Mesh(new THREE.BoxGeometry(.22,.2,.08),lights);
+  front.position.set(x,.7,1.94);group.add(front);
+  const rear=new THREE.Mesh(new THREE.BoxGeometry(.22,.2,.08),rearLights);
+  rear.position.set(x,.7,-1.94);group.add(rear);
+ }
+ group.userData.wheels=wheels;return group;
+}
+function preparePath(points){
+ const cumulative=[0];
+ for(let i=1;i<points.length;i++)cumulative.push(cumulative[i-1]+Math.hypot(points[i].x-points[i-1].x,points[i].z-points[i-1].z));
+ return {points,cumulative,length:cumulative[cumulative.length-1]};
+}
+function pointOnPath(path,distance){
+ const d=Math.max(0,Math.min(path.length,distance));
+ let lo=1,hi=path.cumulative.length-1;
+ while(lo<hi){const mid=(lo+hi)>>1;if(path.cumulative[mid]<d)lo=mid+1;else hi=mid}
+ const i=lo,a=path.points[i-1],b=path.points[i];
+ const segment=path.cumulative[i]-path.cumulative[i-1];
+ const t=segment?(d-path.cumulative[i-1])/segment:0;
+ return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,angle:Math.atan2(b.x-a.x,b.z-a.z)};
+}
+function wrapAngle(a){return Math.atan2(Math.sin(a),Math.cos(a))}
+function offsetPoint(p,offset,side){return{x:p.x+Math.cos(p.angle)*offset*side,z:p.z-Math.sin(p.angle)*offset*side}}
+function roadLength(points){
+ let length=0;for(let i=1;i<points.length;i++)length+=Math.hypot(points[i].x-points[i-1].x,points[i].z-points[i-1].z);
+ return length;
+}
+function addMovingCars(){
+ const usable=roadPaths.filter(r=>r.points.length>=2&&r.width>=6&&roadLength(r.points)>100)
+ .map(r=>({...r,path:preparePath(r.points)})).filter(r=>r.path.length>100);
+ if(!usable.length)return;
+ const count=Math.min(18,usable.length);
+ for(let i=0;i<count;i++){
+  const road=usable[i],car=createCar(carColors[i%carColors.length]);scene.add(car);
+  movingCars.push({mesh:car,path:road.path,distance:road.path.length*(i+.35)/count,
+   speed:5+(i%5)*.8,targetSpeed:5+(i%5)*.8,direction:i%2===0?1:-1,
+   turning:0,side:i%2===0?1:-1,lane:1.35,angle:0});
+ }
+}
+function addParkedCars(){
+ const usable=roadPaths.filter(r=>r.points.length>=2&&r.width>=7&&roadLength(r.points)>90);
+ let created=0;
+ for(let r=0;r<usable.length&&created<30;r++){
+  const road=usable[r],path=preparePath(road.points);
+  const amount=Math.min(3,Math.max(1,Math.floor(path.length/125)));
+  for(let j=0;j<amount&&created<30;j++){
+   const d=path.length*(j+1)/(amount+1),p=pointOnPath(path,d),side=(r+j)%2===0?1:-1;
+   const q=offsetPoint(p,road.width/2+3.1,side),car=createCar(carColors[(created+2)%carColors.length]);
+   car.position.set(q.x,elevationAtWorld(q.x,q.z)+.05,q.z);
+   car.rotation.y=p.angle+(side<0?Math.PI:0);scene.add(car);parkedCars.push(car);created++;
+  }
+ }
+}
+function createPedestrian(color){
+ const group=new THREE.Group(),skin=mat(0xe4b18a),clothes=mat(color),pants=mat(0x293342);
+ const body=new THREE.Mesh(new THREE.CapsuleGeometry(.22,.55,3,6),clothes);
+ body.position.y=.83;group.add(body);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.17,8,8),skin);
+ head.position.y=1.48;group.add(head);
+ const legs=[],arms=[];
+ for(const x of [-.12,.12]){
+  const leg=new THREE.Mesh(new THREE.BoxGeometry(.13,.48,.15),pants);
+  leg.position.set(x,.28,0);group.add(leg);legs.push(leg);
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(.12,.48,.13),clothes);
+  arm.position.set(x*2,.88,0);arm.rotation.z=x<0?-.12:.12;group.add(arm);arms.push(arm);
+ }
+ group.userData={legs,arms,body,head};return group;
+}
+function addPedestrians(){
+ const usable=roadPaths.filter(r=>r.points.length>=2&&roadLength(r.points)>70);
+ if(!usable.length)return;
+ const colors=[0x315d91,0x9b493c,0x4c7550,0x76558e,0x777777,0xb18a42];
+ const count=Math.min(22,usable.length*2);
+ for(let i=0;i<count;i++){
+  const road=usable[i%usable.length],path=preparePath(road.points);
+  const distance=path.length*(.18+(i%6)*.105),p=pointOnPath(path,distance);
+  const side=i%2===0?1:-1,offset=road.width/2+2.5,q=offsetPoint(p,offset,side);
+  const person=createPedestrian(colors[i%colors.length]);
+  person.position.set(q.x,elevationAtWorld(q.x,q.z),q.z);person.rotation.y=p.angle;scene.add(person);
+  pedestrians.push({mesh:person,path,distance,speed:1+(i%4)*.22,direction:i%2===0?1:-1,side,offset,phase:i,angle:p.angle});
+ }
+}
+function updateTraffic(dt,time){
+ for(const car of movingCars){
+  const path=car.path,remaining=car.direction>0?path.length-car.distance:car.distance;
+  const slow=Math.max(0,Math.min(1,remaining/18));
+  const wanted=car.targetSpeed*(.35+.65*slow);
+  car.speed+=(wanted-car.speed)*Math.min(1,dt*1.8);
+  car.distance+=car.speed*dt*car.direction;
+  if(car.distance>=path.length){car.distance=path.length;car.direction=-1;car.turning=.8}
+  if(car.distance<=0){car.distance=0;car.direction=1;car.turning=.8}
+  const p=pointOnPath(path,car.distance),q=offsetPoint(p,car.lane,car.side);
+  const desired=p.angle+(car.direction<0?Math.PI:0);
+  if(car.turning>0)car.turning=Math.max(0,car.turning-dt);
+  car.angle=car.angle===0?desired:car.angle+wrapAngle(desired-car.angle)*Math.min(1,dt*(car.turning>0?2.5:5));
+  car.mesh.position.set(q.x,elevationAtWorld(q.x,q.z)+.05,q.z);
+  car.mesh.rotation.y=car.angle;
+  for(const wheel of car.mesh.userData.wheels)wheel.rotation.x-=car.speed*dt*2.5;
+ }
+ for(const person of pedestrians){
+  person.distance+=person.speed*dt*person.direction;
+  if(person.distance>=person.path.length){person.distance=person.path.length;person.direction=-1}
+  if(person.distance<=0){person.distance=0;person.direction=1}
+  const p=pointOnPath(person.path,person.distance),q=offsetPoint(p,person.offset,person.side);
+  const desired=p.angle+(person.direction<0?Math.PI:0);
+  person.angle=person.angle+wrapAngle(desired-person.angle)*Math.min(1,dt*4);
+  person.mesh.position.set(q.x,elevationAtWorld(q.x,q.z)+Math.abs(Math.sin(time*5+person.phase))*.035,q.z);
+  person.mesh.rotation.y=person.angle;
+  const parts=person.mesh.userData,step=Math.sin(time*7+person.phase);
+  parts.legs[0].rotation.x=step*.48;parts.legs[1].rotation.x=-step*.48;
+  parts.arms[0].rotation.x=-step*.32;parts.arms[1].rotation.x=step*.32;
+  parts.body.rotation.z=Math.sin(time*3+person.phase)*.025;
+ }
+}
+
+// OSM – SKUTEČNÉ MAPOVÉ PODKLADY
+async function loadOSM(){
+ await loadTerrain();
+ const bbox='48.78,16.60,48.83,16.68';
+ const query=`
+ [out:json][timeout:90];
+ (
+  way["building"](${bbox});
+  way["highway"](${bbox});
+  way["landuse"="forest"](${bbox});
+  way["natural"="wood"](${bbox});
+  way["natural"="scrub"](${bbox});
+  way["landuse"="vineyard"](${bbox});
+  way["landuse"="meadow"](${bbox});
+  way["landuse"="grass"](${bbox});
+ );
+ out body geom;
+ `;
+ const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+ let data=null;
+ for(const endpoint of endpoints){
+  try{
+   status.textContent='Stahuji skutečná data Mikulova…';
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(query)});
+   if(!response.ok)throw new Error('Server '+response.status);
+   data=await response.json();break;
+  }catch(e){console.log(e)}
+ }
+ if(!data)throw new Error('Nepodařilo se načíst data města.');
+ const buildings=data.elements.filter(e=>e.tags?.building);
+ const roads=data.elements.filter(e=>e.tags?.highway);
+ const vegetation=data.elements.filter(e=>
+  ['forest','vineyard','meadow','grass'].includes(e.tags?.landuse)||
+  ['wood','scrub'].includes(e.tags?.natural)
+ );
+
+ status.textContent='Vytvářím budovy Mikulova…';
+ buildings.forEach(addBuilding);
+ status.textContent='Doplňuji okna a fasády…';
+ createFacadeDetails();
+ status.textContent='Vytvářím silnice a chodníky…';
+ roads.forEach(addRoad);
+ status.textContent='Vytvářím vinice a zeleň…';
+ vegetation.forEach(addVegetation);createInstancedVegetation();
+ status.textContent='Stavím dominanty města…';
+ addCastle();addChapel();addTownSquareFeature();
+ addHistoricCenterDetails();
+ status.textContent='Přidávám dopravu a chodce…';
+ addMovingCars();addParkedCars();addPedestrians();
+ status.textContent='Mikulov 2.2 načten · '+buildings.length+' budov · '+roads.length+
+  ' silnic · '+movingCars.length+' aut v pohybu · '+parkedCars.length+
+  ' zaparkovaných aut · '+pedestrians.length+' chodců';
+}
+
+// HRÁČ
+const player=new THREE.Group();scene.add(player);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.42,.9,4,8),mat(0x24618a));
+body.position.y=1.05;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.3,10,10),mat(0xe6b58e));
+head.position.y=1.85;player.add(head);
+const legs=[];
+for(const x of [-.22,.22]){
+ const leg=new THREE.Mesh(new THREE.BoxGeometry(.2,.65,.25),mat(0x263344));
+ leg.position.set(x,.35,0);player.add(leg);legs.push(leg);
+}
+
+// JOYSTICK
+let moving=0,side=0,cameraYaw=0,walkTime=0;
+const joy=document.getElementById('joy'),stick=document.getElementById('stick');
+joy.addEventListener('pointerdown',e=>{joy.setPointerCapture(e.pointerId);updateJoy(e)});
+joy.addEventListener('pointermove',e=>{if(joy.hasPointerCapture(e.pointerId))updateJoy(e)});
+function updateJoy(e){
+ const r=joy.getBoundingClientRect();
+ let x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+ const len=Math.hypot(x,y);if(len>42){x*=42/len;y*=42/len}
+ side=x/42;moving=-y/42;stick.style.transform=`translate(${x}px,${y}px)`;
+}
+function stop(){moving=side=0;stick.style.transform='translate(0,0)'}
+joy.addEventListener('pointerup',stop);joy.addEventListener('pointercancel',stop);
+
+// KAMERA
+const look=document.getElementById('look');let lastX=null;
+look.addEventListener('pointerdown',e=>{lastX=e.clientX;look.setPointerCapture(e.pointerId)});
+look.addEventListener('pointermove',e=>{if(lastX!==null){cameraYaw-=(e.clientX-lastX)*.006;lastX=e.clientX}});
+look.addEventListener('pointerup',()=>lastX=null);
+look.addEventListener('pointercancel',()=>lastX=null);
+
+// POHYB A KOLIZE
+function moveWithCollision(move){
+ const oldX=player.position.x,oldZ=player.position.z;
+ const newX=oldX+move.x,newZ=oldZ+move.z;
+ if(!isBlocked(newX,newZ)){player.position.x=newX;player.position.z=newZ;return}
+ if(!isBlocked(newX,oldZ))player.position.x=newX;
+ if(!isBlocked(player.position.x,newZ))player.position.z=newZ;
+}
+
+// HERNÍ SMYČKA
+const clock=new THREE.Clock();let elapsed=0;
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04);elapsed+=dt;
+ if(Math.abs(moving)+Math.abs(side)>.05){
+  const forward=new THREE.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
+  const right=new THREE.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
+  const move=forward.multiplyScalar(moving).add(right.multiplyScalar(side));
+  if(move.length()>1)move.normalize();
+  move.multiplyScalar(dt*7);moveWithCollision(move);
+  if(move.lengthSq()>.0001)player.rotation.y=Math.atan2(move.x,move.z);
+  walkTime+=dt*10;legs[0].rotation.x=Math.sin(walkTime)*.65;legs[1].rotation.x=-Math.sin(walkTime)*.65;
+ }else legs.forEach(l=>l.rotation.x=0);
+
+ player.position.y=elevationAtWorld(player.position.x,player.position.z)+.01;
+ const target=new THREE.Vector3(
+  player.position.x+Math.sin(cameraYaw)*7,
+  player.position.y+4.2,
+  player.position.z+Math.cos(cameraYaw)*7
+ );
+ camera.position.lerp(target,1-Math.exp(-5*dt));
+ camera.lookAt(player.position.x,player.position.y+1.4,player.position.z);
+ updateTraffic(dt,elapsed);
+ renderer.render(scene,camera);
+}
+animate();
+
+// SPUŠTĚNÍ
+loadOSM().catch(e=>{
+ console.error(e);status.textContent='Chyba načítání. Zkus obnovit stránku.';
+});
+
+// VELIKOST OKNA
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
