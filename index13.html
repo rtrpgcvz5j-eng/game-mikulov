@@ -1,0 +1,360 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>HREJ MIKULOV 3D – FINÁLNÍ EDICE</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9bb8c8;font-family:Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}
+canvas{display:block}
+#top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;color:white;text-shadow:0 2px 5px #000;pointer-events:none}
+#logo{font-size:14px;font-weight:bold;letter-spacing:1px}
+#status{font-size:11px;background:#0009;padding:8px 11px;border-radius:20px}
+#joy{position:absolute;left:24px;bottom:30px;width:125px;height:125px;border-radius:50%;background:#ffffff35;border:2px solid #ffffff99;touch-action:none}
+#knob{position:absolute;left:36px;top:36px;width:49px;height:49px;border-radius:50%;background:#ffffffd9;border:2px solid white}
+#help{position:absolute;right:12px;bottom:35px;color:white;background:#0008;padding:11px;border-radius:12px;font-size:10px;text-align:center;pointer-events:none}
+#loading{position:absolute;inset:0;background:#172b32;display:flex;align-items:center;justify-content:center;flex-direction:column;color:white;z-index:5;text-align:center;padding:25px}
+#loading strong{font-size:24px;margin-bottom:12px}
+#loading span{font-size:13px;opacity:.85}
+#cross{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:white;opacity:.6;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div id="logo">HREJ MIKULOV 3D</div><div id="status">Připravuji svět…</div></div>
+<div id="joy"><div id="knob"></div></div>
+<div id="help">JOYSTICK<br>POHYB POSTAVY<br><br>TAHEM PO OBRAZOVCE<br>OTÁČÍŠ KAMERU</div>
+<div id="cross"></div>
+<div id="loading"><strong>HREJ MIKULOV 3D</strong><span id="loadtext">Načítám město…</span></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script>
+(()=>{
+"use strict";
+
+const $=id=>document.getElementById(id);
+if(!window.THREE){$("loadtext").textContent="Nepodařilo se načíst 3D knihovnu. Zkontroluj internet.";return;}
+
+const THREE=window.THREE;
+const LAT=48.805,LON=16.637;
+const SCALE=390000;
+const WORLD=2200;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9db9ca);
+scene.fog=new THREE.Fog(0x9db9ca,650,2100);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,3500);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:"high-performance"});
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+$("game").appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xe4f0ff,0x59604b,2));
+const sun=new THREE.DirectionalLight(0xffedcf,2.1);
+sun.position.set(-500,1000,500);
+scene.add(sun);
+
+const mat=(color,roughness=1)=>new THREE.MeshStandardMaterial({color,roughness});
+const grass=mat(0x788f59);
+const roadMat=mat(0x55585a);
+const wallMats=[0xd8c6a9,0xcab99d,0xe5d9c4,0xbca88e,0xe8e0d2,0xc5bba8].map(c=>mat(c));
+const roofMats=[0x984f3c,0x75483c,0x5b5550,0x9a7254,0x6a4940].map(c=>mat(c));
+
+function wx(lon){return (lon-LON)*SCALE*Math.cos(LAT*Math.PI/180)}
+function wz(lat){return -(lat-LAT)*SCALE}
+
+function heightAt(x,z){
+ return 2+
+  Math.exp(-((x+180)**2+(z+160)**2)/180000)*85+
+  Math.exp(-((x-470)**2+(z-80)**2)/250000)*45+
+  Math.exp(-((x+520)**2+(z-300)**2)/220000)*25+
+  Math.sin(x*.003)*2+Math.cos(z*.004)*2;
+}
+
+// Terén s kopci
+const groundGeo=new THREE.PlaneGeometry(WORLD,WORLD,90,90);
+const gp=groundGeo.attributes.position;
+for(let i=0;i<gp.count;i++){
+ const x=gp.getX(i),z=-gp.getY(i);
+ gp.setZ(i,heightAt(x,z));
+}
+groundGeo.computeVertexNormals();
+const ground=new THREE.Mesh(groundGeo,grass);
+ground.rotation.x=-Math.PI/2;
+ground.position.y=0;
+scene.add(ground);
+
+// Louky a pole v okolní krajině
+for(let i=0;i<65;i++){
+ const x=(Math.random()-.5)*WORLD;
+ const z=(Math.random()-.5)*WORLD;
+ if(Math.abs(x)<240&&Math.abs(z)<240)continue;
+ const patch=new THREE.Mesh(new THREE.CircleGeometry(25+Math.random()*65,12),
+  mat(i%2?0x899e64:0x9aab70));
+ patch.rotation.x=-Math.PI/2;
+ patch.position.set(x,heightAt(x,z)+.12,z);
+ scene.add(patch);
+}
+
+// Vegetace pouze v okolní krajině, ne v centru města
+const treeGeo=new THREE.ConeGeometry(4,13,6);
+const trunkGeo=new THREE.CylinderGeometry(.6,.9,4,5);
+const treeMat=mat(0x315b36),trunkMat=mat(0x65452e);
+const treeGroup=new THREE.Group();
+scene.add(treeGroup);
+for(let i=0;i<230;i++){
+ const x=(Math.random()-.5)*WORLD;
+ const z=(Math.random()-.5)*WORLD;
+ if(Math.abs(x)<300&&Math.abs(z)<300)continue;
+ const y=heightAt(x,z);
+ const tree=new THREE.Mesh(treeGeo,treeMat);
+ tree.position.set(x,y+8,z);
+ tree.scale.setScalar(.7+Math.random()*.7);
+ treeGroup.add(tree);
+ const trunk=new THREE.Mesh(trunkGeo,trunkMat);
+ trunk.position.set(x,y+2,z);
+ treeGroup.add(trunk);
+}
+
+// Skutečné OSM budovy a komunikace
+const buildingPolygons=[];
+let buildingCount=0,roadCount=0;
+
+function areaOf(p){
+ let a=0;
+ for(let i=0,j=p.length-1;i<p.length;j=i++)a+=p[j].x*p[i].z-p[i].x*p[j].z;
+ return Math.abs(a/2);
+}
+
+function addBuilding(points,tags){
+ if(points.length<4)return;
+ const area=areaOf(points);
+ if(area<12||area>16000)return;
+
+ let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ points.forEach(p=>{
+  minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+  minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z);
+ });
+
+ // Shape je převeden tak, aby po otočení ležel vodorovně.
+ const shape=new THREE.Shape();
+ shape.moveTo(points[0].x,-points[0].z);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i].x,-points[i].z);
+ shape.closePath();
+
+ const ht=parseFloat(tags.height);
+ const lv=parseFloat(tags["building:levels"]);
+ const h=ht>2&&ht<100?ht:lv>0&&lv<20?lv*3.1:6+Math.random()*3;
+ const y=heightAt((minX+maxX)/2,(minZ+maxZ)/2);
+ const wall=wallMats[Math.floor(Math.random()*wallMats.length)];
+ const roof=roofMats[Math.floor(Math.random()*roofMats.length)];
+
+ const geometry=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:1});
+ const mesh=new THREE.Mesh(geometry,wall);
+ mesh.rotation.x=-Math.PI/2;
+ mesh.position.y=y;
+ scene.add(mesh);
+
+ const roofMesh=new THREE.Mesh(new THREE.ShapeGeometry(shape),roof);
+ roofMesh.rotation.x=-Math.PI/2;
+ roofMesh.position.y=y+h+.05;
+ scene.add(roofMesh);
+
+ buildingPolygons.push({points,minX,maxX,minZ,maxZ});
+ buildingCount++;
+}
+
+function addRoad(points,width){
+ if(points.length<2)return;
+ const w=Math.max(2,Math.min(width,18));
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i];
+  const dx=b.x-a.x,dz=b.z-a.z;
+  const len=Math.hypot(dx,dz);
+  if(len<2)continue;
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(len,.18,w),roadMat);
+  mesh.position.set((a.x+b.x)/2,heightAt((a.x+b.x)/2,(a.z+b.z)/2)+.18,(a.z+b.z)/2);
+  mesh.rotation.y=-Math.atan2(dz,dx);
+  scene.add(mesh);
+ }
+ roadCount++;
+}
+
+async function loadOSM(){
+ const query=`[out:json][timeout:20];
+ (
+ way["building"](48.795,16.615,48.818,16.658);
+ way["highway"](48.795,16.615,48.818,16.658);
+ );
+ out body;
+ >;
+ out skel qt;`;
+
+ const urls=[
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter"
+ ];
+
+ for(const url of urls){
+  try{
+   $("loadtext").textContent="Načítám skutečné ulice a budovy Mikulova…";
+   const controller=new AbortController();
+   const timeout=setTimeout(()=>controller.abort(),16000);
+   const response=await fetch(url,{method:"POST",body:query,signal:controller.signal});
+   clearTimeout(timeout);
+   if(!response.ok)throw Error("Mapová data nejsou dostupná");
+   const data=await response.json();
+   const nodes={};
+   data.elements.forEach(e=>{if(e.type==="node")nodes[e.id]=e;});
+
+   for(const e of data.elements){
+    if(e.type!=="way"||!e.nodes||!e.tags)continue;
+    const raw=e.nodes.map(id=>nodes[id]).filter(Boolean);
+    if(raw.length<2)continue;
+    const points=raw.map(n=>({x:wx(n.lon),z:wz(n.lat)}));
+
+    if(e.tags.building)addBuilding(points,e.tags);
+    if(e.tags.highway){
+     const t=e.tags.highway;
+     const width=["primary","trunk"].includes(t)?11:
+      ["secondary","tertiary"].includes(t)?8:
+      ["footway","path","cycleway"].includes(t)?2:5.5;
+     addRoad(points,width);
+    }
+   }
+   $("status").textContent=buildingCount+" budov · ulice načteny";
+   return true;
+  }catch(err){console.warn(err);}
+ }
+ $("status").textContent="Město – základní režim";
+ return false;
+}
+
+// Orientační herní model mikulovského zámku
+function addCastle(x,z){
+ const y=heightAt(x,z);
+ const stone=mat(0xd3c0a1),roof=mat(0x874c3d);
+ const main=new THREE.Mesh(new THREE.BoxGeometry(65,24,48),stone);
+ main.position.set(x,y+12,z);scene.add(main);
+ for(let i=0;i<4;i++){
+  const t=new THREE.Mesh(new THREE.CylinderGeometry(5,6,30,8),stone);
+  t.position.set(x+(i%2?1:-1)*27,y+30,z+(i<2?1:-1)*19);
+  scene.add(t);
+ }
+ const r=new THREE.Mesh(new THREE.ConeGeometry(7,11,8),roof);
+ r.position.set(x,y+51,z);scene.add(r);
+}
+addCastle(-170,-150);
+
+// Postava
+const player=new THREE.Group();
+scene.add(player);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(2.1,4.5,4,8),mat(0x2365a8,.8));
+body.position.y=5;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(1.6,12,10),mat(0xe6b995));
+head.position.y=9;player.add(head);
+const legs=new THREE.Mesh(new THREE.BoxGeometry(2.4,3,1.8),mat(0x292d38));
+legs.position.y=1.8;player.add(legs);
+
+// Bezpečné místo pro začátek hry
+player.position.set(100,heightAt(100,100),100);
+
+function blocked(x,z){
+ for(const b of buildingPolygons){
+  if(x<b.minX-3||x>b.maxX+3||z<b.minZ-3||z>b.maxZ+3)continue;
+  let inside=false;
+  const p=b.points;
+  for(let i=0,j=p.length-1;i<p.length;j=i++){
+   if(((p[i].z>z)!==(p[j].z>z))&&
+    x<(p[j].x-p[i].x)*(z-p[i].z)/(p[j].z-p[i].z)+p[i].x)inside=!inside;
+  }
+  if(inside)return true;
+ }
+ return false;
+}
+
+// Joystick
+let moveX=0,moveY=0,moving=false,joyPointer=null;
+const joy=$("joy"),knob=$("knob");
+function updateJoy(e){
+ const r=joy.getBoundingClientRect();
+ let dx=e.clientX-(r.left+r.width/2);
+ let dy=e.clientY-(r.top+r.height/2);
+ const max=37,len=Math.hypot(dx,dy);
+ if(len>max){dx=dx/len*max;dy=dy/len*max;}
+ knob.style.transform=`translate(${dx}px,${dy}px)`;
+ moveX=dx/max;moveY=dy/max;
+ moving=Math.abs(moveX)+Math.abs(moveY)>.12;
+}
+function stopJoy(){
+ joyPointer=null;moveX=0;moveY=0;moving=false;
+ knob.style.transform="translate(0,0)";
+}
+joy.addEventListener("pointerdown",e=>{
+ joyPointer=e.pointerId;joy.setPointerCapture(e.pointerId);updateJoy(e);
+});
+joy.addEventListener("pointermove",e=>{if(e.pointerId===joyPointer)updateJoy(e);});
+joy.addEventListener("pointerup",stopJoy);
+joy.addEventListener("pointercancel",stopJoy);
+
+// Kamera
+let cameraAngle=0,lastX=null;
+renderer.domElement.addEventListener("pointerdown",e=>{lastX=e.clientX;});
+renderer.domElement.addEventListener("pointermove",e=>{
+ if(lastX!==null){cameraAngle-=(e.clientX-lastX)*.006;lastX=e.clientX;}
+});
+renderer.domElement.addEventListener("pointerup",()=>lastX=null);
+renderer.domElement.addEventListener("pointercancel",()=>lastX=null);
+
+let previous=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-previous)/1000,.04);
+ previous=now;
+
+ if(moving){
+  const forward=-moveY,side=moveX;
+  const dx=(Math.sin(cameraAngle)*forward+Math.cos(cameraAngle)*side)*dt*48;
+  const dz=(Math.cos(cameraAngle)*forward-Math.sin(cameraAngle)*side)*dt*48;
+  const nx=player.position.x+dx,nz=player.position.z+dz;
+  if(!blocked(nx,player.position.z))player.position.x=nx;
+  if(!blocked(player.position.x,nz))player.position.z=nz;
+  player.position.y=heightAt(player.position.x,player.position.z);
+  player.rotation.y=Math.atan2(dx,dz);
+ }
+
+ const px=player.position.x,pz=player.position.z;
+ const target=new THREE.Vector3(
+  px+Math.sin(cameraAngle)*20,
+  player.position.y+14,
+  pz+Math.cos(cameraAngle)*20
+ );
+ camera.position.lerp(target,.12);
+ camera.lookAt(px,player.position.y+5,pz);
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+
+async function start(){
+ await loadOSM();
+ $("loadtext").textContent="Svět je připraven.";
+ $("loading").style.display="none";
+}
+start();
+
+window.addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+})();
+</script>
+</body>
+</html>
