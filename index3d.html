@@ -1,0 +1,219 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HREJ MIKULOV 3D · 0.3</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#87b9d5;font-family:Arial}
+#game{position:fixed;inset:0}
+#ui{position:fixed;inset:0;pointer-events:none;color:white}
+#title{position:absolute;top:15px;left:15px;background:#102638dd;padding:12px;border-radius:12px;font-weight:bold}
+#status{position:absolute;top:60px;left:15px;background:#102638cc;padding:8px;border-radius:8px;font-size:12px}
+#joy{position:absolute;bottom:25px;left:25px;width:125px;height:125px;border-radius:50%;background:#10263866;border:2px solid white;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:37px;top:37px;width:48px;height:48px;border-radius:50%;background:white}
+#look{position:absolute;right:0;top:100px;width:48%;height:65%;pointer-events:auto;touch-action:none}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="ui">
+<div id="title">HREJ MIKULOV 3D · 0.3</div>
+<div id="status">Načítání 3D světa…</div>
+<div id="joy"><div id="stick"></div></div>
+<div id="look"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91c5e0);
+scene.fog = new THREE.Fog(0x91c5e0,35,180);
+
+const camera = new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+
+const renderer = new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;
+document.getElementById('game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x65734e,2));
+const sun = new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(-30,60,30);
+sun.castShadow=true;
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+ new THREE.PlaneGeometry(300,300),
+ new THREE.MeshStandardMaterial({color:0x688d59})
+);
+ground.rotation.x=-Math.PI/2;
+ground.receiveShadow=true;
+scene.add(ground);
+
+function building(x,z,w,h,d,color){
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),
+  new THREE.MeshStandardMaterial({color})
+ );
+ mesh.position.set(x,h/2,z);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+ scene.add(mesh);
+
+ const roof=new THREE.Mesh(
+  new THREE.ConeGeometry(Math.max(w,d)*.72,2,4),
+  new THREE.MeshStandardMaterial({color:0x74433b})
+ );
+ roof.position.set(x,h+1,z);
+ roof.rotation.y=Math.PI/4;
+ scene.add(roof);
+}
+
+const colors=[0xe4d2ad,0xd7bd9c,0xe9dfca,0xc9b49c,0xf0dfc0];
+
+for(let x=-35;x<=35;x+=14){
+ for(let z=-35;z<=35;z+=14){
+  if(Math.abs(x)<10 && Math.abs(z)<18) continue;
+  const h=7+Math.random()*9;
+  building(x,z,8,h,8,colors[Math.floor(Math.random()*colors.length)]);
+ }
+}
+
+const road=new THREE.Mesh(
+ new THREE.PlaneGeometry(13,180),
+ new THREE.MeshStandardMaterial({color:0x55575a})
+);
+road.rotation.x=-Math.PI/2;
+road.position.y=.025;
+scene.add(road);
+
+const player=new THREE.Group();
+scene.add(player);
+
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(.42,.9,4,8),
+ new THREE.MeshStandardMaterial({color:0x24618a})
+);
+body.position.y=1.05;
+body.castShadow=true;
+player.add(body);
+
+const head=new THREE.Mesh(
+ new THREE.SphereGeometry(.3,12,12),
+ new THREE.MeshStandardMaterial({color:0xe6b58e})
+);
+head.position.y=1.85;
+player.add(head);
+
+const legs=[];
+for(let x of [-.22,.22]){
+ const leg=new THREE.Mesh(
+  new THREE.BoxGeometry(.2,.65,.25),
+  new THREE.MeshStandardMaterial({color:0x263344})
+ );
+ leg.position.set(x,.35,0);
+ player.add(leg);
+ legs.push(leg);
+}
+
+let direction=0;
+let moving=0;
+let side=0;
+let cameraYaw=0;
+
+const joy=document.getElementById('joy');
+const stick=document.getElementById('stick');
+
+joy.addEventListener('pointerdown',e=>{
+ joy.setPointerCapture(e.pointerId);
+ updateJoy(e);
+});
+joy.addEventListener('pointermove',e=>{
+ if(joy.hasPointerCapture(e.pointerId))updateJoy(e);
+});
+function updateJoy(e){
+ const r=joy.getBoundingClientRect();
+ let x=e.clientX-r.left-r.width/2;
+ let y=e.clientY-r.top-r.height/2;
+ const l=Math.hypot(x,y);
+ if(l>42){x*=42/l;y*=42/l}
+ side=x/42;
+ moving=-y/42;
+ stick.style.transform=`translate(${x}px,${y}px)`;
+}
+function stop(){
+ moving=0;side=0;
+ stick.style.transform='translate(0,0)';
+}
+joy.addEventListener('pointerup',stop);
+joy.addEventListener('pointercancel',stop);
+
+const look=document.getElementById('look');
+let lastX=null;
+look.addEventListener('pointerdown',e=>{lastX=e.clientX});
+look.addEventListener('pointermove',e=>{
+ if(lastX!==null){
+  cameraYaw-=(e.clientX-lastX)*.006;
+  lastX=e.clientX;
+ }
+});
+look.addEventListener('pointerup',()=>lastX=null);
+look.addEventListener('pointercancel',()=>lastX=null);
+
+const clock=new THREE.Clock();
+let walkTime=0;
+
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04);
+
+ if(Math.abs(moving)+Math.abs(side)>.05){
+  const forward=new THREE.Vector3(
+   -Math.sin(cameraYaw),0,-Math.cos(cameraYaw)
+  );
+  const right=new THREE.Vector3(
+   Math.cos(cameraYaw),0,-Math.sin(cameraYaw)
+  );
+  const move=forward.multiplyScalar(moving).add(right.multiplyScalar(side));
+  if(move.length()>1)move.normalize();
+  player.position.addScaledVector(move,dt*7);
+  direction=Math.atan2(move.x,move.z);
+  player.rotation.y=direction;
+  walkTime+=dt*10;
+  legs[0].rotation.x=Math.sin(walkTime)*.65;
+  legs[1].rotation.x=-Math.sin(walkTime)*.65;
+ }else{
+  legs.forEach(l=>l.rotation.x=0);
+ }
+
+ const target=new THREE.Vector3(
+  player.position.x+Math.sin(cameraYaw)*7,
+  4.2,
+  player.position.z+Math.cos(cameraYaw)*7
+ );
+ camera.position.lerp(target,1-Math.exp(-5*dt));
+ camera.lookAt(
+  player.position.x,
+  player.position.y+1.4,
+  player.position.z
+ );
+
+ renderer.render(scene,camera);
+}
+animate();
+
+document.getElementById('status').textContent='3D svět připraven';
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
