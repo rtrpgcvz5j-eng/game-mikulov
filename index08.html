@@ -1,0 +1,614 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HREJ MIKULOV 3D · 0.8</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#91c5e0;font-family:Arial}
+#game{position:fixed;inset:0}
+#ui{position:fixed;inset:0;pointer-events:none;color:white}
+#title{position:absolute;top:14px;left:12px;background:#102638e8;padding:12px;border-radius:12px;font-weight:bold}
+#status{position:absolute;top:62px;left:12px;right:12px;background:#102638dd;padding:10px;border-radius:10px;font-size:12px}
+#joy{position:absolute;bottom:25px;left:22px;width:125px;height:125px;border-radius:50%;background:#10263866;border:2px solid white;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:37px;top:37px;width:48px;height:48px;border-radius:50%;background:white}
+#look{position:absolute;right:0;bottom:0;width:55%;height:75%;pointer-events:auto;touch-action:none}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="ui">
+ <div id="title">HREJ MIKULOV 3D · 0.8</div>
+ <div id="status">Připravuji Mikulov…</div>
+ <div id="joy"><div id="stick"></div></div>
+ <div id="look"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+
+// ZÁKLADNÍ NASTAVENÍ
+const CENTER_LON=16.6376;
+const CENTER_LAT=48.8055;
+const SCALE=111320;
+const COS=Math.cos(CENTER_LAT*Math.PI/180);
+const status=document.getElementById('status');
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x91c5e0);
+scene.fog=new THREE.Fog(0x91c5e0,300,2200);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,5000);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+document.getElementById('game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x71805a,2.1));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);
+sun.position.set(-300,500,200);
+scene.add(sun);
+
+// PŘEVOD SOUŘADNIC
+function world(lon,lat){
+ return {
+  x:(lon-CENTER_LON)*SCALE*COS,
+  z:-(lat-CENTER_LAT)*SCALE
+ };
+}
+
+// SKUTEČNÝ TERÉN
+const TERRAIN_ZOOM=13;
+const terrainTiles=new Map();
+let baseElevation=0;
+
+function tilePosition(lon,lat){
+ const n=Math.pow(2,TERRAIN_ZOOM);
+ const x=(lon+180)/360*n;
+ const latRad=lat*Math.PI/180;
+ const y=(1-Math.asinh(Math.tan(latRad))/Math.PI)/2*n;
+ return {x,y};
+}
+
+function loadTile(x,y){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.crossOrigin='anonymous';
+  img.onload=()=>{
+   try{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=256;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(img,0,0);
+    terrainTiles.set(`${x}/${y}`,ctx.getImageData(0,0,256,256).data);
+    resolve();
+   }catch(e){reject(e)}
+  };
+  img.onerror=()=>reject(new Error('Chyba výškové dlaždice'));
+  img.src=`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${TERRAIN_ZOOM}/${x}/${y}.png`;
+ });
+}
+
+function getElevation(lon,lat){
+ const p=tilePosition(lon,lat);
+ const tx=Math.floor(p.x),ty=Math.floor(p.y);
+ const pixels=terrainTiles.get(`${tx}/${ty}`);
+ if(!pixels)return baseElevation;
+ const px=Math.max(0,Math.min(255,Math.floor((p.x-tx)*256)));
+ const py=Math.max(0,Math.min(255,Math.floor((p.y-ty)*256)));
+ const i=(py*256+px)*4;
+ return pixels[i]*256+pixels[i+1]+pixels[i+2]/256-32768;
+}
+
+function elevationAtWorld(x,z){
+ const lon=CENTER_LON+x/(SCALE*COS);
+ const lat=CENTER_LAT-z/SCALE;
+ return getElevation(lon,lat)-baseElevation;
+}
+
+async function loadTerrain(){
+ status.textContent='Stahuji výšková data Mikulova…';
+ const corners=[tilePosition(16.58,48.84),tilePosition(16.70,48.77)];
+ const minX=Math.floor(Math.min(corners[0].x,corners[1].x))-1;
+ const maxX=Math.floor(Math.max(corners[0].x,corners[1].x))+1;
+ const minY=Math.floor(Math.min(corners[0].y,corners[1].y))-1;
+ const maxY=Math.floor(Math.max(corners[0].y,corners[1].y))+1;
+ const jobs=[];
+ for(let x=minX;x<=maxX;x++){
+  for(let y=minY;y<=maxY;y++)jobs.push(loadTile(x,y));
+ }
+ await Promise.all(jobs);
+ baseElevation=getElevation(CENTER_LON,CENTER_LAT);
+ status.textContent='Vytvářím kopce a údolí…';
+
+ const geometry=new THREE.PlaneGeometry(5000,5000,250,250);
+ geometry.rotateX(-Math.PI/2);
+ const positions=geometry.attributes.position;
+ for(let i=0;i<positions.count;i++){
+  positions.setY(i,elevationAtWorld(positions.getX(i),positions.getZ(i)));
+ }
+ positions.needsUpdate=true;
+ geometry.computeVertexNormals();
+
+ const terrain=new THREE.Mesh(
+  geometry,
+  new THREE.MeshStandardMaterial({color:0x718d5c,roughness:1})
+ );
+ scene.add(terrain);
+}
+
+// KOLIZE S BUDOVAMI
+const colliders=[];
+const PLAYER_RADIUS=.65;
+
+function pointInPolygon(x,z,polygon){
+ let inside=false;
+ for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
+  const a=polygon[i],b=polygon[j];
+  const intersects=((a.z>z)!==(b.z>z)) &&
+   (x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x);
+  if(intersects)inside=!inside;
+ }
+ return inside;
+}
+
+function distanceToSegment(px,pz,a,b){
+ const dx=b.x-a.x,dz=b.z-a.z;
+ const length=dx*dx+dz*dz;
+ let t=length?((px-a.x)*dx+(pz-a.z)*dz)/length:0;
+ t=Math.max(0,Math.min(1,t));
+ return Math.hypot(px-(a.x+t*dx),pz-(a.z+t*dz));
+}
+
+function isBlocked(x,z){
+ for(const polygon of colliders){
+  if(pointInPolygon(x,z,polygon))return true;
+  for(let i=0;i<polygon.length;i++){
+   if(distanceToSegment(x,z,polygon[i],polygon[(i+1)%polygon.length])<PLAYER_RADIUS)return true;
+  }
+ }
+ return false;
+}
+
+// BUDOVY
+const wallColors=[0xd9c7aa,0xe5d7bd,0xcab69a,0xe8dfce,0xbfae98,0xd7bda0,0xc8c6b5,0xe0d0b8,0xb9b09e,0xdac9b4];
+const roofColors=[0x75463a,0x8c5141,0x6d4038,0x9a5945,0x77716b,0x655b53,0x865b49];
+
+function addBuilding(element){
+ const coords=element.geometry;
+ if(!coords||coords.length<4)return;
+ const points=coords.map(p=>world(p.lon,p.lat));
+ if(points.length>2){
+  const a=points[0],b=points[points.length-1];
+  if(Math.hypot(a.x-b.x,a.z-b.z)<.2)points.pop();
+ }
+ if(points.length<3)return;
+ colliders.push(points);
+
+ const shape=new THREE.Shape();
+ shape.moveTo(points[0].x,-points[0].z);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i].x,-points[i].z);
+ shape.closePath();
+
+ const tags=element.tags||{};
+ let height=parseFloat(tags.height);
+ if(!Number.isFinite(height)){
+  const levels=parseFloat(tags['building:levels']);
+  height=Number.isFinite(levels)?levels*3.1:7;
+ }
+ height=Math.max(3,Math.min(height,90));
+
+ const groundHeight=points.reduce((s,p)=>s+elevationAtWorld(p.x,p.z),0)/points.length;
+ const geometry=new THREE.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,curveSegments:1});
+ geometry.rotateX(-Math.PI/2);
+
+ const building=new THREE.Mesh(
+  geometry,
+  new THREE.MeshStandardMaterial({
+   color:wallColors[Math.abs(element.id)%wallColors.length],
+   roughness:.95
+  })
+ );
+ building.position.y=groundHeight;
+ scene.add(building);
+
+ const roofGeometry=new THREE.ShapeGeometry(shape);
+ roofGeometry.rotateX(-Math.PI/2);
+ const roof=new THREE.Mesh(
+  roofGeometry,
+  new THREE.MeshStandardMaterial({
+   color:roofColors[Math.abs(element.id*7)%roofColors.length],
+   roughness:1,
+   side:THREE.DoubleSide
+  })
+ );
+ roof.position.y=groundHeight+height+.035;
+ scene.add(roof);
+}
+
+// SILNICE
+function addRoad(element){
+ const coords=element.geometry;
+ if(!coords||coords.length<2)return;
+ const type=element.tags?.highway||'residential';
+ const widths={
+  motorway:11,trunk:10,primary:9,secondary:8,
+  tertiary:7,residential:6,unclassified:5,
+  service:3,living_street:4,pedestrian:4,
+  footway:1.5,path:1.5,cycleway:2
+ };
+ const width=widths[type]||4;
+ const pts=coords.map(p=>world(p.lon,p.lat));
+ const vertices=[],indices=[];
+
+ for(let i=0;i<pts.length;i++){
+  const prev=pts[Math.max(0,i-1)];
+  const next=pts[Math.min(pts.length-1,i+1)];
+  const dx=next.x-prev.x,dz=next.z-prev.z;
+  const len=Math.hypot(dx,dz)||1;
+  const nx=-dz/len*width/2,nz=dx/len*width/2;
+  const h=elevationAtWorld(pts[i].x,pts[i].z)+.12;
+  vertices.push(
+   pts[i].x+nx,h,pts[i].z+nz,
+   pts[i].x-nx,h,pts[i].z-nz
+  );
+  if(i>0){
+   const n=i*2;
+   indices.push(n-2,n-1,n,n-1,n+1,n);
+  }
+ }
+
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geo.setIndex(indices);
+ geo.computeVertexNormals();
+
+ let color=0x777777;
+ if(['motorway','trunk'].includes(type))color=0x45484b;
+ else if(['primary','secondary'].includes(type))color=0x626365;
+ else if(['tertiary','residential','unclassified'].includes(type))color=0x88847d;
+ else if(['footway','path','pedestrian'].includes(type))color=0xb3a68e;
+
+ scene.add(new THREE.Mesh(
+  geo,
+  new THREE.MeshStandardMaterial({color,roughness:1,side:THREE.DoubleSide})
+ ));
+}
+
+// LESY, VINICE A ZELEŇ
+const vegetationMaterials={
+ forest:new THREE.MeshStandardMaterial({color:0x315b32,roughness:1,side:THREE.DoubleSide}),
+ scrub:new THREE.MeshStandardMaterial({color:0x668447,roughness:1,side:THREE.DoubleSide}),
+ meadow:new THREE.MeshStandardMaterial({color:0x86a75b,roughness:1,side:THREE.DoubleSide}),
+ vineyard:new THREE.MeshStandardMaterial({color:0x587d3c,roughness:1,side:THREE.DoubleSide}),
+ grass:new THREE.MeshStandardMaterial({color:0x779b50,roughness:1,side:THREE.DoubleSide})
+};
+
+const treeTrunkGeometry=new THREE.CylinderGeometry(.12,.2,1.8,5);
+const treeTopGeometry=new THREE.ConeGeometry(1.05,3.2,6);
+const trunkMaterial=new THREE.MeshStandardMaterial({color:0x63442c,roughness:1});
+const treeMaterials=[
+ new THREE.MeshStandardMaterial({color:0x28552e,roughness:1}),
+ new THREE.MeshStandardMaterial({color:0x376b38,roughness:1}),
+ new THREE.MeshStandardMaterial({color:0x477b3d,roughness:1})
+];
+
+function randomPointInPolygon(polygon){
+ let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ for(const p of polygon){
+  minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+  minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z);
+ }
+ for(let i=0;i<35;i++){
+  const x=minX+Math.random()*(maxX-minX);
+  const z=minZ+Math.random()*(maxZ-minZ);
+  if(pointInPolygon(x,z,polygon))return {x,z};
+ }
+ return null;
+}
+
+function addTree(x,z,scale=1){
+ const y=elevationAtWorld(x,z);
+ const tree=new THREE.Group();
+ const trunk=new THREE.Mesh(treeTrunkGeometry,trunkMaterial);
+ trunk.position.y=.9;
+ tree.add(trunk);
+ const top=new THREE.Mesh(treeTopGeometry,treeMaterials[Math.floor(Math.random()*treeMaterials.length)]);
+ top.position.y=3;
+ tree.add(top);
+ tree.position.set(x,y,z);
+ tree.scale.setScalar(scale);
+ scene.add(tree);
+}
+
+function addVegetation(element){
+ const coords=element.geometry;
+ if(!coords||coords.length<4)return;
+ const points=coords.map(p=>world(p.lon,p.lat));
+ if(points.length>2){
+  const a=points[0],b=points[points.length-1];
+  if(Math.hypot(a.x-b.x,a.z-b.z)<.2)points.pop();
+ }
+ if(points.length<3)return;
+
+ const tags=element.tags||{};
+ let type='grass';
+ if(tags.landuse==='forest'||tags.natural==='wood')type='forest';
+ else if(tags.landuse==='vineyard')type='vineyard';
+ else if(tags.natural==='scrub')type='scrub';
+ else if(tags.landuse==='meadow')type='meadow';
+
+ const shape=new THREE.Shape();
+ shape.moveTo(points[0].x,-points[0].z);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i].x,-points[i].z);
+ shape.closePath();
+
+ const ground=points.reduce((s,p)=>s+elevationAtWorld(p.x,p.z),0)/points.length;
+ const patch=new THREE.Mesh(
+  new THREE.ShapeGeometry(shape),
+  vegetationMaterials[type]
+ );
+ patch.rotation.x=-Math.PI/2;
+ patch.position.y=ground+.18;
+ scene.add(patch);
+
+ // STROMY V LESÍCH
+ if(type==='forest'||type==='scrub'){
+  const area= Math.abs(points.reduce((sum,p,i)=>{
+   const q=points[(i+1)%points.length];
+   return sum+p.x*q.z-q.x*p.z;
+  },0)/2);
+  const count=Math.min(450,Math.max(3,Math.floor(area/(type==='forest'?100:220))));
+  for(let i=0;i<count;i++){
+   const p=randomPointInPolygon(points);
+   if(p)addTree(p.x,p.z,.75+Math.random()*.7);
+  }
+ }
+
+ // VINICE – ŘADY ZELENÝCH KEŘŮ
+ if(type==='vineyard'){
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(const p of points){
+   minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+   minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z);
+  }
+  const spanX=maxX-minX,spanZ=maxZ-minZ;
+  const alongX=spanX>spanZ;
+  const length=alongX?spanX:spanZ;
+  const width=alongX?spanZ:spanX;
+  const rows=Math.min(35,Math.floor(width/3.5));
+  const plants=Math.min(100,Math.floor(length/5));
+  const vineMaterial=new THREE.MeshStandardMaterial({color:0x426c31,roughness:1});
+  for(let r=0;r<rows;r++){
+   for(let j=0;j<plants;j++){
+    const x=alongX?minX+(j+.5)*length/plants:minX+(r+.5)*width/rows;
+    const z=alongX?minZ+(r+.5)*width/rows:minZ+(j+.5)*length/plants;
+    if(!pointInPolygon(x,z,points))continue;
+    const bush=new THREE.Mesh(new THREE.SphereGeometry(.48,5,4),vineMaterial);
+    bush.scale.set(1.5,.65,.7);
+    bush.position.set(x,elevationAtWorld(x,z)+.48,z);
+    scene.add(bush);
+   }
+  }
+ }
+}
+
+// NAČTENÍ SKUTEČNÉHO MIKULOVA
+async function loadOSM(){
+ await loadTerrain();
+ const bbox='48.78,16.60,48.83,16.68';
+
+ const query=`
+ [out:json][timeout:90];
+ (
+  way["building"](${bbox});
+  way["highway"](${bbox});
+  way["landuse"="forest"](${bbox});
+  way["natural"="wood"](${bbox});
+  way["natural"="scrub"](${bbox});
+  way["landuse"="vineyard"](${bbox});
+  way["landuse"="meadow"](${bbox});
+  way["landuse"="grass"](${bbox});
+ );
+ out body geom;
+ `;
+
+ const endpoints=[
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+ ];
+ let data=null;
+
+ for(const endpoint of endpoints){
+  try{
+   status.textContent='Stahuji budovy, silnice, lesy a vinice…';
+   const response=await fetch(endpoint,{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'data='+encodeURIComponent(query)
+   });
+   if(!response.ok)throw new Error('Server '+response.status);
+   data=await response.json();
+   break;
+  }catch(e){
+   console.log('Zdroj OSM nedostupný:',e);
+  }
+ }
+
+ if(!data)throw new Error('Nepodařilo se stáhnout geografická data.');
+
+ const buildings=data.elements.filter(e=>e.tags?.building);
+ const roads=data.elements.filter(e=>e.tags?.highway);
+ const vegetation=data.elements.filter(e=>
+  e.tags?.landuse==='forest'||
+  e.tags?.landuse==='vineyard'||
+  e.tags?.landuse==='meadow'||
+  e.tags?.landuse==='grass'||
+  e.tags?.natural==='wood'||
+  e.tags?.natural==='scrub'
+ );
+
+ status.textContent='Vytvářím budovy a silnice…';
+ roads.forEach(addRoad);
+ buildings.forEach(addBuilding);
+
+ status.textContent='Vysazuji lesy, stromy a vinice…';
+ vegetation.forEach(addVegetation);
+
+ status.textContent='Mikulov načten · '+buildings.length+
+  ' budov · '+roads.length+' ulic · '+vegetation.length+
+  ' zelených ploch · skutečný terén aktivní';
+}
+
+// HRÁČ
+const player=new THREE.Group();
+scene.add(player);
+
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(.42,.9,4,8),
+ new THREE.MeshStandardMaterial({color:0x24618a,roughness:.8})
+);
+body.position.y=1.05;
+player.add(body);
+
+const head=new THREE.Mesh(
+ new THREE.SphereGeometry(.3,12,12),
+ new THREE.MeshStandardMaterial({color:0xe6b58e})
+);
+head.position.y=1.85;
+player.add(head);
+
+const legs=[];
+for(const x of [-.22,.22]){
+ const leg=new THREE.Mesh(
+  new THREE.BoxGeometry(.2,.65,.25),
+  new THREE.MeshStandardMaterial({color:0x263344})
+ );
+ leg.position.set(x,.35,0);
+ player.add(leg);
+ legs.push(leg);
+}
+
+// JOYSTICK
+let moving=0,side=0,cameraYaw=0,walkTime=0;
+const joy=document.getElementById('joy');
+const stick=document.getElementById('stick');
+
+joy.addEventListener('pointerdown',e=>{
+ joy.setPointerCapture(e.pointerId);
+ updateJoy(e);
+});
+joy.addEventListener('pointermove',e=>{
+ if(joy.hasPointerCapture(e.pointerId))updateJoy(e);
+});
+
+function updateJoy(e){
+ const r=joy.getBoundingClientRect();
+ let x=e.clientX-r.left-r.width/2;
+ let y=e.clientY-r.top-r.height/2;
+ const len=Math.hypot(x,y);
+ if(len>42){x*=42/len;y*=42/len}
+ side=x/42;
+ moving=-y/42;
+ stick.style.transform=`translate(${x}px,${y}px)`;
+}
+function stop(){
+ moving=side=0;
+ stick.style.transform='translate(0,0)';
+}
+joy.addEventListener('pointerup',stop);
+joy.addEventListener('pointercancel',stop);
+
+// OTÁČENÍ KAMERY
+const look=document.getElementById('look');
+let lastX=null;
+look.addEventListener('pointerdown',e=>{
+ lastX=e.clientX;
+ look.setPointerCapture(e.pointerId);
+});
+look.addEventListener('pointermove',e=>{
+ if(lastX!==null){
+  cameraYaw-=(e.clientX-lastX)*.006;
+  lastX=e.clientX;
+ }
+});
+look.addEventListener('pointerup',()=>lastX=null);
+look.addEventListener('pointercancel',()=>lastX=null);
+
+// POHYB A KOLIZE
+function moveWithCollision(move){
+ const oldX=player.position.x;
+ const oldZ=player.position.z;
+ const newX=oldX+move.x;
+ const newZ=oldZ+move.z;
+
+ if(isBlocked(oldX,oldZ)){
+  player.position.x=newX;
+  player.position.z=newZ;
+  return;
+ }
+ if(!isBlocked(newX,newZ)){
+  player.position.x=newX;
+  player.position.z=newZ;
+  return;
+ }
+ if(!isBlocked(newX,oldZ))player.position.x=newX;
+ if(!isBlocked(player.position.x,newZ))player.position.z=newZ;
+}
+
+// HLAVNÍ HERNÍ SMYČKA
+const clock=new THREE.Clock();
+
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04);
+
+ if(Math.abs(moving)+Math.abs(side)>.05){
+  const forward=new THREE.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
+  const right=new THREE.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
+  const move=forward.multiplyScalar(moving).add(right.multiplyScalar(side));
+  if(move.length()>1)move.normalize();
+  move.multiplyScalar(dt*7);
+  moveWithCollision(move);
+
+  if(move.lengthSq()>.0001)player.rotation.y=Math.atan2(move.x,move.z);
+  walkTime+=dt*10;
+  legs[0].rotation.x=Math.sin(walkTime)*.65;
+  legs[1].rotation.x=-Math.sin(walkTime)*.65;
+ }else{
+  legs.forEach(l=>l.rotation.x=0);
+ }
+
+ player.position.y=elevationAtWorld(player.position.x,player.position.z);
+
+ const target=new THREE.Vector3(
+  player.position.x+Math.sin(cameraYaw)*7,
+  player.position.y+4.2,
+  player.position.z+Math.cos(cameraYaw)*7
+ );
+ camera.position.lerp(target,1-Math.exp(-5*dt));
+ camera.lookAt(player.position.x,player.position.y+1.4,player.position.z);
+ renderer.render(scene,camera);
+}
+animate();
+
+// SPUŠTĚNÍ
+loadOSM().catch(e=>{
+ console.error(e);
+ status.textContent='Chyba načítání terénu nebo města. Zkus obnovit stránku.';
+});
+
+// ZMĚNA VELIKOSTI
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
