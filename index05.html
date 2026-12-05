@@ -1,0 +1,408 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HREJ MIKULOV 3D · 0.5</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#91c5e0;font-family:Arial}
+#game{position:fixed;inset:0}
+#ui{position:fixed;inset:0;pointer-events:none;color:white}
+#title{position:absolute;top:14px;left:12px;background:#102638e8;padding:12px;border-radius:12px;font-weight:bold}
+#status{position:absolute;top:62px;left:12px;right:12px;background:#102638dd;padding:10px;border-radius:10px;font-size:12px}
+#joy{position:absolute;bottom:25px;left:22px;width:125px;height:125px;border-radius:50%;background:#10263866;border:2px solid white;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:37px;top:37px;width:48px;height:48px;border-radius:50%;background:white}
+#look{position:absolute;right:0;bottom:0;width:55%;height:75%;pointer-events:auto;touch-action:none}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="ui">
+ <div id="title">HREJ MIKULOV 3D · 0.5</div>
+ <div id="status">Připravuji Mikulov…</div>
+ <div id="joy"><div id="stick"></div></div>
+ <div id="look"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+
+const CENTER_LON=16.6376;
+const CENTER_LAT=48.8055;
+const SCALE=111320;
+const COS=Math.cos(CENTER_LAT*Math.PI/180);
+const status=document.getElementById('status');
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x91c5e0);
+scene.fog=new THREE.Fog(0x91c5e0,300,2200);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,5000);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+document.getElementById('game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x71805a,2.1));
+
+const sun=new THREE.DirectionalLight(0xffffff,2.2);
+sun.position.set(-300,500,200);
+scene.add(sun);
+
+const ground=new THREE.Mesh(
+ new THREE.PlaneGeometry(5000,5000),
+ new THREE.MeshStandardMaterial({color:0x718d5c,roughness:1})
+);
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-0.08;
+scene.add(ground);
+
+function world(lon,lat){
+ return {
+  x:(lon-CENTER_LON)*SCALE*COS,
+  z:-(lat-CENTER_LAT)*SCALE
+ };
+}
+
+const wallColors=[
+ 0xd9c7aa,0xe5d7bd,0xcab69a,0xe8dfce,
+ 0xbfae98,0xd7bda0,0xc8c6b5,0xe0d0b8,
+ 0xb9b09e,0xdac9b4
+];
+
+const roofColors=[
+ 0x75463a,0x8c5141,0x6d4038,0x9a5945,
+ 0x77716b,0x655b53,0x865b49
+];
+
+function addBuilding(element){
+ const coords=element.geometry;
+ if(!coords||coords.length<4)return;
+
+ const points=coords.map(p=>world(p.lon,p.lat));
+
+ if(points.length>2){
+  const a=points[0],b=points[points.length-1];
+  if(Math.hypot(a.x-b.x,a.z-b.z)<0.2)points.pop();
+ }
+ if(points.length<3)return;
+
+ const shape=new THREE.Shape();
+ shape.moveTo(points[0].x,-points[0].z);
+
+ for(let i=1;i<points.length;i++){
+  shape.lineTo(points[i].x,-points[i].z);
+ }
+ shape.closePath();
+
+ const tags=element.tags||{};
+
+ let height=parseFloat(tags.height);
+ if(!Number.isFinite(height)){
+  const levels=parseFloat(tags['building:levels']);
+  height=Number.isFinite(levels)?levels*3.1:7;
+ }
+ height=Math.max(3,Math.min(height,90));
+
+ const color=wallColors[Math.abs(element.id)%wallColors.length];
+ const roofColor=roofColors[Math.abs(element.id*7)%roofColors.length];
+
+ const geometry=new THREE.ExtrudeGeometry(shape,{
+  depth:height,
+  bevelEnabled:false,
+  curveSegments:1
+ });
+ geometry.rotateX(-Math.PI/2);
+
+ const building=new THREE.Mesh(
+  geometry,
+  new THREE.MeshStandardMaterial({
+   color:color,
+   roughness:0.95
+  })
+ );
+ building.position.y=0;
+ scene.add(building);
+
+ // Barevná horní plocha střechy
+ const roofGeometry=new THREE.ShapeGeometry(shape);
+ roofGeometry.rotateX(-Math.PI/2);
+
+ const roof=new THREE.Mesh(
+  roofGeometry,
+  new THREE.MeshStandardMaterial({
+   color:roofColor,
+   roughness:1,
+   side:THREE.DoubleSide
+  })
+ );
+ roof.position.y=height+0.035;
+ scene.add(roof);
+}
+
+function addRoad(element){
+ const coords=element.geometry;
+ if(!coords||coords.length<2)return;
+
+ const type=element.tags?.highway||'residential';
+
+ const widths={
+  motorway:11,trunk:10,primary:9,secondary:8,
+  tertiary:7,residential:6,unclassified:5,
+  service:3,living_street:4,pedestrian:4,
+  footway:1.5,path:1.5,cycleway:2
+ };
+
+ const width=widths[type]||4;
+ const pts=coords.map(p=>world(p.lon,p.lat));
+ const vertices=[];
+ const indices=[];
+
+ for(let i=0;i<pts.length;i++){
+  const prev=pts[Math.max(0,i-1)];
+  const next=pts[Math.min(pts.length-1,i+1)];
+
+  const dx=next.x-prev.x;
+  const dz=next.z-prev.z;
+  const len=Math.hypot(dx,dz)||1;
+
+  const nx=-dz/len*width/2;
+  const nz=dx/len*width/2;
+
+  vertices.push(
+   pts[i].x+nx,.035,pts[i].z+nz,
+   pts[i].x-nx,.035,pts[i].z-nz
+  );
+
+  if(i>0){
+   const n=i*2;
+   indices.push(n-2,n-1,n,n-1,n+1,n);
+  }
+ }
+
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geo.setIndex(indices);
+ geo.computeVertexNormals();
+
+ let color=0x777777;
+
+ if(['motorway','trunk'].includes(type))color=0x45484b;
+ else if(['primary','secondary'].includes(type))color=0x626365;
+ else if(['tertiary','residential','unclassified'].includes(type))color=0x88847d;
+ else if(['footway','path','pedestrian'].includes(type))color=0xb3a68e;
+
+ const road=new THREE.Mesh(
+  geo,
+  new THREE.MeshStandardMaterial({
+   color:color,
+   roughness:1,
+   side:THREE.DoubleSide
+  })
+ );
+ scene.add(road);
+}
+
+async function loadOSM(){
+ const bbox='48.78,16.60,48.83,16.68';
+
+ const query=`
+ [out:json][timeout:60];
+ (
+  way["building"](${bbox});
+  way["highway"](${bbox});
+ );
+ out body geom;
+ `;
+
+ const endpoints=[
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+ ];
+
+ let data=null;
+
+ for(const endpoint of endpoints){
+  try{
+   status.textContent='Stahuji skutečné ulice a budovy Mikulova…';
+
+   const response=await fetch(endpoint,{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'data='+encodeURIComponent(query)
+   });
+
+   if(!response.ok)throw new Error('Server '+response.status);
+
+   data=await response.json();
+   break;
+  }catch(e){
+   console.log('Zdroj OSM nedostupný:',e);
+  }
+ }
+
+ if(!data)throw new Error('Nepodařilo se stáhnout geografická data.');
+
+ const buildings=data.elements.filter(e=>e.tags?.building);
+ const roads=data.elements.filter(e=>e.tags?.highway);
+
+ status.textContent='Vytvářím 3D budovy a silnice…';
+
+ roads.forEach(addRoad);
+ buildings.forEach(addBuilding);
+
+ status.textContent=
+  'Mikulov načten · '+buildings.length+' budov · '+roads.length+' ulic a cest';
+}
+
+// POSTAVA
+const player=new THREE.Group();
+scene.add(player);
+
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(.42,.9,4,8),
+ new THREE.MeshStandardMaterial({color:0x24618a,roughness:.8})
+);
+body.position.y=1.05;
+player.add(body);
+
+const head=new THREE.Mesh(
+ new THREE.SphereGeometry(.3,12,12),
+ new THREE.MeshStandardMaterial({color:0xe6b58e})
+);
+head.position.y=1.85;
+player.add(head);
+
+const legs=[];
+
+for(const x of [-.22,.22]){
+ const leg=new THREE.Mesh(
+  new THREE.BoxGeometry(.2,.65,.25),
+  new THREE.MeshStandardMaterial({color:0x263344})
+ );
+ leg.position.set(x,.35,0);
+ player.add(leg);
+ legs.push(leg);
+}
+
+let moving=0;
+let side=0;
+let cameraYaw=0;
+let walkTime=0;
+
+const joy=document.getElementById('joy');
+const stick=document.getElementById('stick');
+
+joy.addEventListener('pointerdown',e=>{
+ joy.setPointerCapture(e.pointerId);
+ updateJoy(e);
+});
+
+joy.addEventListener('pointermove',e=>{
+ if(joy.hasPointerCapture(e.pointerId))updateJoy(e);
+});
+
+function updateJoy(e){
+ const r=joy.getBoundingClientRect();
+
+ let x=e.clientX-r.left-r.width/2;
+ let y=e.clientY-r.top-r.height/2;
+
+ const len=Math.hypot(x,y);
+ if(len>42){x*=42/len;y*=42/len;}
+
+ side=x/42;
+ moving=-y/42;
+
+ stick.style.transform=`translate(${x}px,${y}px)`;
+}
+
+function stop(){
+ moving=side=0;
+ stick.style.transform='translate(0,0)';
+}
+
+joy.addEventListener('pointerup',stop);
+joy.addEventListener('pointercancel',stop);
+
+const look=document.getElementById('look');
+let lastX=null;
+
+look.addEventListener('pointerdown',e=>{
+ lastX=e.clientX;
+ look.setPointerCapture(e.pointerId);
+});
+
+look.addEventListener('pointermove',e=>{
+ if(lastX!==null){
+  cameraYaw-=(e.clientX-lastX)*.006;
+  lastX=e.clientX;
+ }
+});
+
+look.addEventListener('pointerup',()=>lastX=null);
+look.addEventListener('pointercancel',()=>lastX=null);
+
+const clock=new THREE.Clock();
+
+function animate(){
+ requestAnimationFrame(animate);
+
+ const dt=Math.min(clock.getDelta(),.04);
+
+ if(Math.abs(moving)+Math.abs(side)>.05){
+  const forward=new THREE.Vector3(
+   -Math.sin(cameraYaw),0,-Math.cos(cameraYaw)
+  );
+
+  const right=new THREE.Vector3(
+   Math.cos(cameraYaw),0,-Math.sin(cameraYaw)
+  );
+
+  const move=forward.multiplyScalar(moving)
+   .add(right.multiplyScalar(side));
+
+  if(move.length()>1)move.normalize();
+
+  player.position.addScaledVector(move,dt*7);
+  player.rotation.y=Math.atan2(move.x,move.z);
+
+  walkTime+=dt*10;
+  legs[0].rotation.x=Math.sin(walkTime)*.65;
+  legs[1].rotation.x=-Math.sin(walkTime)*.65;
+ }else{
+  legs.forEach(l=>l.rotation.x=0);
+ }
+
+ const target=new THREE.Vector3(
+  player.position.x+Math.sin(cameraYaw)*7,
+  4.2,
+  player.position.z+Math.cos(cameraYaw)*7
+ );
+
+ camera.position.lerp(target,1-Math.exp(-5*dt));
+ camera.lookAt(player.position.x,1.4,player.position.z);
+
+ renderer.render(scene,camera);
+}
+
+animate();
+
+loadOSM().catch(e=>{
+ console.error(e);
+ status.textContent='Chyba načítání dat. Zkusíme jiný postup.';
+});
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
