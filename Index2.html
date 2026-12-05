@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HREJ MIKULOV 3D · 0.2</title>
+<link href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#dce7e8;font-family:system-ui,-apple-system,Arial,sans-serif}
+#map{position:absolute;inset:0}
+#top{position:absolute;z-index:5;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.panel{background:#102638e8;color:#fff;border:1px solid #ffffff50;border-radius:14px;padding:10px 12px;box-shadow:0 4px 18px #10203030;backdrop-filter:blur(8px)}
+#brand b{display:block;letter-spacing:2px;font-size:13px}#brand span{font-size:10px;opacity:.8}
+#mission{max-width:54%;font-size:11px;line-height:1.35}#mission strong{display:block;color:#ffdc79;margin-bottom:3px}
+#avatar{position:absolute;z-index:4;left:50%;top:55%;transform:translate(-50%,-50%);width:28px;height:42px;pointer-events:none;filter:drop-shadow(0 3px 4px #0008)}
+#avatar:before{content:"";position:absolute;left:7px;top:0;width:15px;height:15px;border-radius:50%;background:#e8b88f;border:2px solid white}
+#avatar:after{content:"";position:absolute;left:3px;top:14px;width:23px;height:27px;border-radius:10px 10px 7px 7px;background:#245879;border:2px solid white}
+#joystick{position:absolute;z-index:8;left:22px;bottom:28px;width:126px;height:126px;border-radius:50%;background:#10263855;border:2px solid #ffffffa0;touch-action:none}
+#stick{position:absolute;left:37px;top:37px;width:48px;height:48px;border-radius:50%;background:#ffffffd9;box-shadow:0 3px 12px #0005}
+#hint{position:absolute;z-index:5;bottom:35px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px}
+#status{position:absolute;z-index:5;bottom:12px;right:12px;font-size:10px;color:#fff;background:#102638b8;border-radius:10px;padding:6px 9px}
+#recenter{position:absolute;z-index:7;right:14px;bottom:72px;border:0;border-radius:12px;padding:11px 13px;background:#102638e8;color:white;font-weight:700}
+#error{display:none;position:absolute;z-index:20;inset:20% 8% auto;background:#fff;color:#222;border-radius:14px;padding:16px;box-shadow:0 8px 30px #0004}
+@media(min-width:700px){#joystick{width:140px;height:140px}#stick{left:44px;top:44px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top">
+  <div id="brand" class="panel"><b>HREJ MIKULOV</b><span>3D mapa skutečného města · verze 0.2</span></div>
+  <div id="mission" class="panel"><strong>PRVNÍ MISE</strong>Prozkoumej historické centrum Mikulova.</div>
+</div>
+<div id="avatar"></div>
+<div id="joystick"><div id="stick"></div></div>
+<button id="recenter">◎ Zpět na centrum</button>
+<div id="hint" class="panel">Joystick – pohyb po městě · dva prsty – otočení a přiblížení</div>
+<div id="status">Načítám 3D mapu…</div>
+<div id="error">Mapu se nepodařilo načíst. Zkontroluj připojení k internetu a obnov stránku.</div>
+<script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+<script>
+(() => {
+ const center=[16.6376,48.8055];
+ const status=document.getElementById('status');
+ const map=new maplibregl.Map({
+   container:'map',
+   style:'https://tiles.openfreemap.org/styles/liberty',
+   center, zoom:16.5, pitch:62, bearing:-18,
+   maxPitch:75, minZoom:13, maxZoom:19,
+   attributionControl:true,
+   dragRotate:true,
+   touchPitch:true,
+   cooperativeGestures:false
+ });
+ map.addControl(new maplibregl.NavigationControl({showCompass:true,showZoom:false}),'top-right');
+ map.on('load',()=>{
+   try {
+     const sources=map.getStyle().sources;
+     const sourceId=Object.keys(sources).find(k=>sources[k].type==='vector' && (String(sources[k].url||'').includes('openfreemap') || String(sources[k].url||'').includes('planet'))) || Object.keys(sources).find(k=>sources[k].type==='vector');
+     if(sourceId && !map.getLayer('mik-ulov-3d-buildings')){
+       const layers=map.getStyle().layers||[];
+       const labelLayer=layers.find(l=>l.type==='symbol' && l.layout && l.layout['text-field']);
+       map.addLayer({
+         id:'mik-ulov-3d-buildings', type:'fill-extrusion', source:sourceId, 'source-layer':'building',
+         minzoom:14, filter:['!=',['get','hide_3d'],true],
+         paint:{
+           'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#d9cdb9',20,'#c9b69b',60,'#a99a88'],
+           'fill-extrusion-height':['interpolate',['linear'],['zoom'],14,0,15,['coalesce',['get','render_height'],8]],
+           'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
+           'fill-extrusion-opacity':0.92
+         }
+       },labelLayer?labelLayer.id:undefined);
+     }
+     status.textContent='Mikulov načten · 3D mapa';
+   } catch(e) { status.textContent='Mapa načtena · 3D budovy se nemusí zobrazit'; }
+ });
+ map.on('error',()=>{ if(!map.loaded()) { document.getElementById('error').style.display='block'; status.textContent='Chyba načítání mapy'; }});
+ let moving=false, dx=0,dy=0, last=0;
+ const joy=document.getElementById('joystick'), stick=document.getElementById('stick');
+ joy.addEventListener('pointerdown',e=>{moving=true;joy.setPointerCapture(e.pointerId);update(e);});
+ joy.addEventListener('pointermove',e=>{if(moving)update(e);});
+ function update(e){const r=joy.getBoundingClientRect();dx=e.clientX-(r.left+r.width/2);dy=e.clientY-(r.top+r.height/2);const len=Math.hypot(dx,dy),max=42;if(len>max){dx*=max/len;dy*=max/len;}stick.style.transform=`translate(${dx}px,${dy}px)`;}
+ function stop(){moving=false;dx=dy=0;stick.style.transform='translate(0,0)';}
+ joy.addEventListener('pointerup',stop);joy.addEventListener('pointercancel',stop);
+ function tick(t){
+   if(moving && t-last>35){
+     const c=map.getCenter(), zoom=map.getZoom();
+     const scale=0.000018*Math.pow(2,16.5-zoom);
+     const bearing=map.getBearing()*Math.PI/180;
+     const right=dx/42, forward=-dy/42;
+     const east=(right*Math.cos(bearing)+forward*Math.sin(bearing))*scale;
+     const north=(forward*Math.cos(bearing)-right*Math.sin(bearing))*scale;
+     map.jumpTo({center:[c.lng+east,c.lat+north]});
+     last=t;
+   }
+   requestAnimationFrame(tick);
+ }
+ requestAnimationFrame(tick);
+ document.getElementById('recenter').onclick=()=>map.flyTo({center,zoom:16.5,pitch:62,bearing:-18,duration:900});
+})();
+</script>
+</body>
+</html>
